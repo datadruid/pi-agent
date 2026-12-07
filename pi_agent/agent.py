@@ -35,7 +35,7 @@ class Agent:
     def __init__(
         self,
         tools: DeviceTools,
-        model: str = "claude-opus-5-5",
+        model: str = "claude-haiku-5-5",
         effort: str = "low",
         idle_reset_s: int = 300,
         client: Any | None = None,

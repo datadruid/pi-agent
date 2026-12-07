@@ -8,9 +8,10 @@ Development happens on a Pi 4 B until the Zero arrives.
 
 ## How it works
 
-Hold the centre button and talk. The Pi records from the I2S mic, transcribes
-offline with Vosk, sends the text to Claude (`claude-opus-5-5` at low effort, so
-replies come back quickly), and speaks the reply through the I2S amp with Piper
+Hold the centre button and talk. The Pi records from the mic, transcribes with
+Whisper on Groq (Vosk offline as the fallback), sends the text to Claude
+(`claude-haiku-5-5` via OpenRouter, pinned to Bedrock eu-west-1, so replies come
+back quickly), and speaks the reply through the I2S amp with Piper
 or espeak-ng. Haptic ticks tell you when it's listening and when it's answering.
 
 The agent loop runs on the Pi, so its tools act on the device directly:

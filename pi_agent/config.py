@@ -22,7 +22,7 @@ def _load_dotenv(path: Path) -> None:
 
 @dataclass(frozen=True)
 class Config:
-    model: str = "claude-opus-5-5"
+    model: str = "claude-haiku-5-5"
     effort: str = "low"
     hardware: str = "mock"  # "mock" or "pi"
     audio_device: str = "default"
@@ -77,7 +77,7 @@ class Config:
 
 
 def openrouter_model_id(model: str) -> str:
-    """claude-opus-5-5 -> anthropic/claude-opus-5.5; ids with a slash pass through."""
+    """claude-haiku-5-5 -> anthropic/claude-haiku-5.5; ids with a slash pass through."""
     if "/" in model:
         return model
     return "anthropic/" + re.sub(r"-(\d+)-(\d+)$", r"-\1.\2", model)
