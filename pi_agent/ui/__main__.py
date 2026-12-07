@@ -123,7 +123,7 @@ def run_demo(lcd) -> None:
                     st["scroll"] += 22
             elif name == "centre":
                 if s == "menu":
-                    st["screen"] = {0: "listening", 3: "status"}.get(st["sel"], "menu")
+                    st["screen"] = {0: "listening", 2: "status"}.get(st["sel"], "menu")
                 else:
                     nxt = {"home": "listening", "listening": "thinking", "thinking": "answer",
                            "answer": "home", "status": "menu"}

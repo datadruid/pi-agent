@@ -24,7 +24,7 @@ GOOD = (127, 200, 169)
 BAR_H = 22
 FOOT_H = 30
 
-MENU_ITEMS = ["Ask Claude", "Recent chats", "Timers & reminders", "Status", "Settings"]
+MENU_ITEMS = ["Ask Claude", "New conversation", "Status", "Screen off"]
 
 _FONT_DIRS = [
     Path(__file__).parent / "fonts",  # bundled Inter subset (OFL), so the Pi needs no font package
@@ -177,12 +177,25 @@ def _thinking(d, s: UIState) -> None:
     _footer(d, "Menu to cancel")
 
 
+ANSWER_LINE_H = 22
+ANSWER_TOP = BAR_H + 30
+ANSWER_VIEW_H = H - FOOT_H - ANSWER_TOP
+
+
+def _answer_lines(text: str) -> list[str]:
+    return wrap(text, font(16), W - 14 - 22)
+
+
+def answer_max_scroll(text: str) -> int:
+    return max(0, len(_answer_lines(text)) * ANSWER_LINE_H - ANSWER_VIEW_H)
+
+
 def _answer(d, img: Image.Image, s: UIState) -> None:
     f = font(16)
-    lines = wrap(s.answer, f, W - 14 - 22)
-    line_h = 22
-    top = BAR_H + 30
-    view_h = H - FOOT_H - top
+    lines = _answer_lines(s.answer)
+    line_h = ANSWER_LINE_H
+    top = ANSWER_TOP
+    view_h = ANSWER_VIEW_H
     # draw the text onto its own layer so scrolled lines are clipped cleanly
     layer = Image.new("RGB", (W, view_h), BG)
     ld = ImageDraw.Draw(layer)
@@ -203,7 +216,7 @@ def _answer(d, img: Image.Image, s: UIState) -> None:
         th = max(16, view_h * view_h // total)
         ty = top + (view_h - th) * min(1, s.answer_scroll / max(1, total - view_h))
         d.rounded_rectangle((W - 9, ty, W - 6, ty + th), radius=1, fill=DIM)
-    _footer(d, "Wheel scrolls · Play stops voice")
+    _footer(d, "Back / forward to scroll" if len(lines) * line_h > view_h else "Hold centre to reply")
 
 
 def _menu(d, s: UIState) -> None:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
+from typing import Any, Callable
 
 import anthropic
 
@@ -75,8 +75,10 @@ class Agent:
             fallbacks="default",
         )
 
-    def ask(self, text: str) -> str:
-        """Send one user turn, run any tool calls, and return the reply text."""
+    def ask(self, text: str, on_tool: Callable[[str, dict[str, Any]], None] | None = None) -> str:
+        """Send one user turn, run any tool calls, and return the reply text.
+
+        on_tool(name, input) is called before each tool runs (the screen shows it)."""
         if self.messages and time.monotonic() - self._last_turn > self.idle_reset_s:
             log.info("idle for a while, starting a fresh conversation")
             self.reset()
@@ -102,6 +104,8 @@ class Agent:
             for block in response.content:
                 if block.type != "tool_use":
                     continue
+                if on_tool is not None:
+                    on_tool(block.name, block.input)
                 output, is_error = self.tools.run(block.name, block.input)
                 log.info("tool %s(%s) -> %s", block.name, block.input, output)
                 results.append(

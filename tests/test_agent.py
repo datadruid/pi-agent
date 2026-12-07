@@ -119,3 +119,37 @@ def test_openrouter_config(monkeypatch, tmp_path):
     assert cfg.provider == "openrouter"
     assert cfg.model == "anthropic/claude-opus-5.5"
     assert "sk-or-test" not in repr(cfg)
+
+
+def test_on_tool_callback_sees_each_tool_before_it_runs():
+    client = fake_client(
+        NS(stop_reason="tool_use", content=[tool_use("t1", "get_time", {})]),
+        NS(stop_reason="end_turn", content=[text("It's noon.")]),
+    )
+    agent, _ = make_agent(client)
+    seen = []
+    assert agent.ask("time?", on_tool=lambda name, args: seen.append(name)) == "It's noon."
+    assert seen == ["get_time"]
+
+
+def test_menu_select_on_screen():
+    from pi_agent.__main__ import select
+    from pi_agent.ui.display import Display
+
+    client = fake_client(NS(stop_reason="end_turn", content=[text("hi")]))
+    agent, devices = make_agent(client)
+    agent.ask("hello")
+    d = Display(None)
+    try:
+        d.toggle_menu()
+        d.step(+1)  # New conversation
+        select(d, agent)
+        assert agent.messages == [] and d.screen == "home"
+        d.toggle_menu()
+        d.step(+1)
+        select(d, agent)  # Status
+        assert d.screen == "status"
+        select(d, agent)
+        assert d.screen == "menu"
+    finally:
+        d.close()

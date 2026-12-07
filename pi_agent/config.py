@@ -31,6 +31,7 @@ class Config:
     idle_reset_s: int = 300
     provider: str = "anthropic"  # "anthropic" or "openrouter"
     openrouter_api_key: str = field(default="", repr=False)
+    screen: str = "off"  # "off", "st7789" or "png:<file>"
 
     @classmethod
     def from_env(
@@ -57,6 +58,7 @@ class Config:
             vosk_model=e("PI_AGENT_VOSK_MODEL", cls.vosk_model),
             piper_voice=e("PI_AGENT_PIPER_VOICE", cls.piper_voice),
             idle_reset_s=int(e("PI_AGENT_IDLE_RESET_S", str(cls.idle_reset_s))),
+            screen=e("PI_AGENT_SCREEN", cls.screen),
         )
 
 
