@@ -1,0 +1,25 @@
+[project]
+name = "pi-agent"
+version = "0.1.0"
+description = "A pocket voice agent for a Raspberry Pi Zero 2 W in an iPod 5th gen body"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=2.16",
+]
+
+[project.optional-dependencies]
+# Real hardware on the Pi (I2C, GPIO). Not needed for --text mode on a laptop.
+pi = ["smbus2>=0.5", "gpiozero>=2.0", "lgpio>=0.2"]
+# Offline speech-to-text. Download a small model separately (see README).
+speech = ["vosk>=0.3.45"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+pi-agent = "pi_agent.__main__:main"
+
+[tool.setuptools]
+packages = ["pi_agent", "pi_agent.hardware"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

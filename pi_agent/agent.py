@@ -1,0 +1,106 @@
+"""The agent loop: Claude via the Messages API, with on-device tools.
+
+The loop runs on the Pi itself so tool calls (haptics, battery, volume) are
+local and fast. Each spoken turn is one call to `Agent.ask`.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+import anthropic
+
+from .tools import DeviceTools
+
+log = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = """\
+You are a pocket voice assistant living inside a modified iPod. The person talks \
+to you by holding the centre button, and your replies are spoken aloud through a \
+small speaker.
+
+Keep replies short and conversational: one to three sentences unless asked for \
+more. Write plain sentences only, with no markdown, lists, emoji or code, because \
+everything you write is read out by a text-to-speech engine.
+
+You can check the battery, the time, set the volume and trigger haptic feedback \
+with your tools. Use them when they help; don't narrate that you are using them."""
+
+MAX_TOOL_ROUNDS = 8
+
+
+class Agent:
+    def __init__(
+        self,
+        tools: DeviceTools,
+        model: str = "claude-opus-5-5",
+        effort: str = "low",
+        idle_reset_s: int = 300,
+        client: Any | None = None,
+    ) -> None:
+        self.client = client or anthropic.Anthropic()
+        self.tools = tools
+        self.model = model
+        self.effort = effort
+        self.idle_reset_s = idle_reset_s
+        self.messages: list[Any] = []
+        self._last_turn = 0.0
+
+    def reset(self) -> None:
+        self.messages = []
+
+    def ask(self, text: str) -> str:
+        """Send one user turn, run any tool calls, and return the reply text."""
+        if self.messages and time.monotonic() - self._last_turn > self.idle_reset_s:
+            log.info("idle for a while, starting a fresh conversation")
+            self.reset()
+        self._last_turn = time.monotonic()
+
+        self.messages.append({"role": "user", "content": text})
+
+        for _ in range(MAX_TOOL_ROUNDS):
+            response = self.client.beta.messages.create(
+                model=self.model,
+                max_tokens=16000,
+                system=SYSTEM_PROMPT,
+                tools=self.tools.definitions,
+                messages=self.messages,
+                thinking={"type": "adaptive"},
+                output_config={"effort": self.effort},
+                cache_control={"type": "ephemeral"},
+                # On a policy decline, the API retries on a fallback model in the same call.
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+            )
+            # Append the full content (thinking blocks included) unchanged.
+            self.messages.append({"role": "assistant", "content": response.content})
+
+            if response.stop_reason == "refusal":
+                return "Sorry, I can't help with that one."
+            if response.stop_reason == "pause_turn":
+                continue
+            if response.stop_reason != "tool_use":
+                if response.stop_reason == "max_tokens":
+                    log.warning("reply hit max_tokens")
+                return _text_of(response.content)
+
+            results = []
+            for block in response.content:
+                if block.type != "tool_use":
+                    continue
+                output, is_error = self.tools.run(block.name, block.input)
+                log.info("tool %s(%s) -> %s", block.name, block.input, output)
+                results.append(
+                    {"type": "tool_result", "tool_use_id": block.id, "content": output, "is_error": is_error}
+                )
+            # All results go back in one user message.
+            self.messages.append({"role": "user", "content": results})
+
+        self.reset()  # don't leave a half-finished tool exchange in the history
+        return "Sorry, that took too many steps. Try asking another way."
+
+
+def _text_of(content: list[Any]) -> str:
+    return " ".join(b.text for b in content if getattr(b, "type", None) == "text").strip()
