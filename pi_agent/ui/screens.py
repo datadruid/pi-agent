@@ -13,14 +13,37 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 320, 240
-BG = (11, 12, 14)
-FG = (242, 239, 232)
-MUTED = (163, 160, 154)
-DIM = (110, 107, 102)
-LINE = (30, 32, 36)
-ACCENT = (255, 181, 71)
-ON_ACCENT = (23, 19, 11)
-GOOD = (127, 200, 169)
+# Colour themes. "light" suits a white iPod, "dark" a black one.
+THEMES = {
+    "dark": dict(
+        BG=(11, 12, 14), FG=(242, 239, 232), MUTED=(163, 160, 154), DIM=(110, 107, 102),
+        LINE=(30, 32, 36), ACCENT=(255, 181, 71), ACCENT_TEXT=(255, 181, 71),
+        ON_ACCENT=(23, 19, 11), GOOD=(127, 200, 169),
+    ),
+    "light": dict(
+        BG=(246, 245, 242), FG=(28, 28, 30), MUTED=(96, 94, 90), DIM=(150, 147, 142),
+        LINE=(224, 221, 215), ACCENT=(240, 158, 40), ACCENT_TEXT=(168, 98, 0),
+        ON_ACCENT=(28, 22, 12), GOOD=(30, 135, 95),
+    ),
+}
+BG = FG = MUTED = DIM = LINE = ACCENT = ACCENT_TEXT = ON_ACCENT = GOOD = (0, 0, 0)
+THEME = ""
+
+
+def set_theme(name: str) -> None:
+    """Switch every screen's colours: "light" or "dark"."""
+    global THEME
+    if name not in THEMES:
+        raise ValueError(f"unknown theme {name!r}: use {', '.join(THEMES)}")
+    globals().update(THEMES[name])
+    THEME = name
+
+
+def _mix(a, b, t: float):
+    return tuple(round(a[k] + (b[k] - a[k]) * t) for k in range(3))
+
+
+set_theme(__import__("os").environ.get("PI_AGENT_SCREEN_THEME", "light"))
 BAR_H = 22
 FOOT_H = 30
 
@@ -94,7 +117,7 @@ def _status_bar(d: ImageDraw.ImageDraw, s: UIState, title: str) -> None:
     d.rectangle((bx + 21, by + 3, bx + 22, by + 7), fill=MUTED)
     fill_w = round(16 * max(0, min(100, s.battery)) / 100)
     if fill_w:
-        colour = GOOD if s.charging else (ACCENT if s.battery <= 15 else FG)
+        colour = GOOD if s.charging else (ACCENT_TEXT if s.battery <= 15 else FG)
         d.rectangle((bx + 2, by + 2, bx + 1 + fill_w, by + 8), fill=colour)
     pct = f"{s.battery}%"
     px = bx - 6 - f.getlength(pct)
@@ -106,7 +129,7 @@ def _status_bar(d: ImageDraw.ImageDraw, s: UIState, title: str) -> None:
     d.arc((wx + 3, wy + 4, wx + 9, wy + 10), 220, 320, fill=col, width=1)
     d.ellipse((wx + 5, wy + 8, wx + 7, wy + 10), fill=col)
     if not s.wifi:
-        d.line((wx, wy + 10, wx + 12, wy), fill=ACCENT, width=1)
+        d.line((wx, wy + 10, wx + 12, wy), fill=ACCENT_TEXT, width=1)
     d.line((0, BAR_H - 1, W, BAR_H - 1), fill=LINE)
 
 
@@ -122,7 +145,7 @@ def _home(d, s: UIState) -> None:
     date = time.strftime("%A %-d %B", now)
     _centred(d, 132, date, font(13), MUTED)
     cx, cy = W // 2, 170
-    d.ellipse((cx - 12, cy - 12, cx + 12, cy + 12), fill=(64, 48, 25))
+    d.ellipse((cx - 12, cy - 12, cx + 12, cy + 12), fill=_mix(BG, ACCENT, 0.25))
     d.ellipse((cx - 7, cy - 7, cx + 7, cy + 7), fill=ACCENT)
     f = font(12)
     text = "Hold centre to talk"
@@ -171,7 +194,7 @@ def _thinking(d, s: UIState) -> None:
             d.line((24, y + 11, 30, y + 4), fill=GOOD, width=2)
             d.text((38, y), label, font=f, fill=MUTED)
         else:
-            d.ellipse((22, y + 4, 30, y + 12), outline=ACCENT, width=2)
+            d.ellipse((22, y + 4, 30, y + 12), outline=ACCENT_TEXT, width=2)
             d.text((38, y), label, font=f, fill=FG)
         y += 20
     _footer(d, "Menu to cancel")
@@ -207,9 +230,10 @@ def _answer(d, img: Image.Image, s: UIState) -> None:
     _status_bar(d, s, "Claude")
     if s.speaking:
         x, y = 14, BAR_H + 10
-        d.polygon([(x, y + 3), (x + 3, y + 3), (x + 6, y), (x + 6, y + 10), (x + 3, y + 7), (x, y + 7)], fill=ACCENT)
-        d.arc((x + 4, y + 1, x + 12, y + 9), 300, 60, fill=ACCENT, width=1)
-        d.text((x + 18, y + 5), "SPEAKING", font=font(11, 600), fill=ACCENT, anchor="lm")
+        d.polygon([(x, y + 3), (x + 3, y + 3), (x + 6, y), (x + 6, y + 10), (x + 3, y + 7), (x, y + 7)],
+                  fill=ACCENT_TEXT)
+        d.arc((x + 4, y + 1, x + 12, y + 9), 300, 60, fill=ACCENT_TEXT, width=1)
+        d.text((x + 18, y + 5), "SPEAKING", font=font(11, 600), fill=ACCENT_TEXT, anchor="lm")
     total = len(lines) * line_h
     if total > view_h:
         d.rounded_rectangle((W - 9, top, W - 6, top + view_h), radius=1, fill=LINE)

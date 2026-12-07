@@ -72,8 +72,13 @@ def main() -> None:
     mode.add_argument("--png", type=Path, metavar="DIR")
     p.add_argument("--rotation", type=int, default=int(os.environ.get("PI_AGENT_SCREEN_ROTATION", "90")))
     p.add_argument("--bgr", action="store_true", default=os.environ.get("PI_AGENT_SCREEN_BGR") == "1")
+    p.add_argument("--theme", choices=["light", "dark"], help="screen colours (PI_AGENT_SCREEN_THEME)")
     p.add_argument("--no-invert", action="store_true", default=os.environ.get("PI_AGENT_SCREEN_INVERT") == "0")
     args = p.parse_args()
+    if args.theme:
+        from .screens import set_theme
+
+        set_theme(args.theme)
 
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)

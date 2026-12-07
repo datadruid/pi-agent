@@ -28,3 +28,13 @@ def test_colour_bars_size():
 
 def test_bundled_inter_font_is_used():
     assert "Inter" in font(16).getname()[0]
+
+
+def test_both_themes_render():
+    from pi_agent.ui import screens
+
+    for theme in ("light", "dark"):
+        screens.set_theme(theme)
+        img = render(demo_state("menu"))
+        assert img.getpixel((W // 2, H - 5)) == screens.BG
+    screens.set_theme("light")
