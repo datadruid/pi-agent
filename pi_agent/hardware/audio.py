@@ -47,24 +47,47 @@ class Audio:
 
     # -- playback ------------------------------------------------------------
     def speak(self, text: str) -> None:
+        """Say text through Bluetooth earbuds if they're connected, else the ALSA device."""
         if self.mock or not text.strip():
             return
+        import os
+        import tempfile
+
+        fd, wav = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+        try:
+            if not self._synthesize(text, wav):
+                return
+            if bluetooth_sink_active():
+                log.info("speaking through Bluetooth")
+                subprocess.run(["pw-play", wav], check=False)
+            else:
+                subprocess.run(["aplay", "-q", "-D", self.device, wav], check=False)
+        finally:
+            os.unlink(wav)
+
+    def _synthesize(self, text: str, wav: str) -> bool:
         if self.piper_voice and shutil.which("piper"):
-            piper = subprocess.Popen(
-                ["piper", "--model", self.piper_voice, "--output-raw"],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            )
-            aplay = subprocess.Popen(
-                ["aplay", "-q", "-D", self.device, "-f", "S16_LE", "-r", "22050", "-c", "1", "-t", "raw"],
-                stdin=piper.stdout,
-            )
-            piper.stdin.write(text.encode())
-            piper.stdin.close()
-            aplay.wait()
-        elif shutil.which("espeak-ng"):
-            subprocess.run(["espeak-ng", "-d", self.device, text], check=False)
-        else:
-            log.warning("no TTS engine installed (piper or espeak-ng)")
+            subprocess.run(["piper", "--model", self.piper_voice, "--output_file", wav],
+                           input=text.encode(), check=False)
+            return True
+        if shutil.which("espeak-ng"):
+            subprocess.run(["espeak-ng", "-w", wav, text], check=False)
+            return True
+        log.warning("no TTS engine installed (piper or espeak-ng)")
+        return False
+
+
+def bluetooth_sink_active() -> bool:
+    """True when PipeWire's default output is a Bluetooth device (earbuds connected)."""
+    if not (shutil.which("wpctl") and shutil.which("pw-play")):
+        return False
+    try:
+        out = subprocess.run(["wpctl", "inspect", "@DEFAULT_AUDIO_SINK@"],
+                             capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "bluez" in out
 
 
 class SpeechToText:
