@@ -39,8 +39,11 @@ class Agent:
         effort: str = "low",
         idle_reset_s: int = 300,
         client: Any | None = None,
+        provider: str = "anthropic",
+        api_key: str = "",
     ) -> None:
-        self.client = client or anthropic.Anthropic()
+        self.provider = provider
+        self.client = client or make_client(provider, api_key)
         self.tools = tools
         self.model = model
         self.effort = effort
@@ -50,6 +53,27 @@ class Agent:
 
     def reset(self) -> None:
         self.messages = []
+
+    def _create(self) -> Any:
+        common = dict(
+            model=self.model,
+            max_tokens=16000,
+            system=SYSTEM_PROMPT,
+            tools=self.tools.definitions,
+            messages=self.messages,
+            thinking={"type": "adaptive"},
+            output_config={"effort": self.effort},
+            cache_control={"type": "ephemeral"},
+        )
+        if self.provider == "openrouter":
+            # OpenRouter speaks the Messages API but not Anthropic beta headers.
+            return self.client.messages.create(**common)
+        return self.client.beta.messages.create(
+            **common,
+            # On a policy decline, the API retries on a fallback model in the same call.
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+        )
 
     def ask(self, text: str) -> str:
         """Send one user turn, run any tool calls, and return the reply text."""
@@ -61,19 +85,7 @@ class Agent:
         self.messages.append({"role": "user", "content": text})
 
         for _ in range(MAX_TOOL_ROUNDS):
-            response = self.client.beta.messages.create(
-                model=self.model,
-                max_tokens=16000,
-                system=SYSTEM_PROMPT,
-                tools=self.tools.definitions,
-                messages=self.messages,
-                thinking={"type": "adaptive"},
-                output_config={"effort": self.effort},
-                cache_control={"type": "ephemeral"},
-                # On a policy decline, the API retries on a fallback model in the same call.
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-            )
+            response = self._create()
             # Append the full content (thinking blocks included) unchanged.
             self.messages.append({"role": "assistant", "content": response.content})
 
@@ -100,6 +112,18 @@ class Agent:
 
         self.reset()  # don't leave a half-finished tool exchange in the history
         return "Sorry, that took too many steps. Try asking another way."
+
+
+OPENROUTER_BASE_URL = "https://openrouter.ai/api"
+
+
+def make_client(provider: str, api_key: str = "") -> Any:
+    if provider == "openrouter":
+        if not api_key:
+            raise SystemExit("PI_AGENT_PROVIDER is openrouter but OPENROUTER_API_KEY is not set.")
+        # OpenRouter takes the key as a bearer token; the SDK appends /v1/messages.
+        return anthropic.Anthropic(base_url=OPENROUTER_BASE_URL, auth_token=api_key, api_key=None)
+    return anthropic.Anthropic()
 
 
 def _text_of(content: list[Any]) -> str:

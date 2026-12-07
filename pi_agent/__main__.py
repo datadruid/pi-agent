@@ -131,7 +131,11 @@ def main() -> None:
 
     cfg = Config.from_env()
     devices = build_devices(cfg.hardware, cfg.audio_device, cfg.piper_voice)
-    agent = Agent(DeviceTools(devices), model=cfg.model, effort=cfg.effort, idle_reset_s=cfg.idle_reset_s)
+    agent = Agent(
+        DeviceTools(devices), model=cfg.model, effort=cfg.effort, idle_reset_s=cfg.idle_reset_s,
+        provider=cfg.provider, api_key=cfg.openrouter_api_key,
+    )
+    log.info("provider %s, model %s", cfg.provider, cfg.model)
 
     stop = threading.Event()
     threading.Thread(target=watch_battery, args=(cfg, agent, stop), daemon=True).start()

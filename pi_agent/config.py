@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -28,14 +29,28 @@ class Config:
     vosk_model: str = ""
     piper_voice: str = ""
     idle_reset_s: int = 300
+    provider: str = "anthropic"  # "anthropic" or "openrouter"
+    openrouter_api_key: str = field(default="", repr=False)
 
     @classmethod
-    def from_env(cls, dotenv: Path | None = Path(".env")) -> "Config":
-        if dotenv is not None:
-            _load_dotenv(dotenv)
+    def from_env(
+        cls,
+        dotenv: Path | None = Path(".env"),
+        user_env: Path | None = Path.home() / ".pi-agent.env",
+    ) -> "Config":
+        for path in (dotenv, user_env):
+            if path is not None:
+                _load_dotenv(path)
         e = os.environ.get
+        or_key = e("OPENROUTER_API_KEY", "")
+        provider = e("PI_AGENT_PROVIDER", "openrouter" if or_key else "anthropic")
+        model = e("PI_AGENT_MODEL", cls.model)
+        if provider == "openrouter":
+            model = openrouter_model_id(model)
         return cls(
-            model=e("PI_AGENT_MODEL", cls.model),
+            provider=provider,
+            openrouter_api_key=or_key,
+            model=model,
             effort=e("PI_AGENT_EFFORT", cls.effort),
             hardware=e("PI_AGENT_HARDWARE", cls.hardware),
             audio_device=e("PI_AGENT_AUDIO_DEVICE", cls.audio_device),
@@ -43,3 +58,10 @@ class Config:
             piper_voice=e("PI_AGENT_PIPER_VOICE", cls.piper_voice),
             idle_reset_s=int(e("PI_AGENT_IDLE_RESET_S", str(cls.idle_reset_s))),
         )
+
+
+def openrouter_model_id(model: str) -> str:
+    """claude-opus-5-5 -> anthropic/claude-opus-5.5; ids with a slash pass through."""
+    if "/" in model:
+        return model
+    return "anthropic/" + re.sub(r"-(\d+)-(\d+)$", r"-\1.\2", model)

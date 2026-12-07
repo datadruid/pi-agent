@@ -93,3 +93,29 @@ def test_idle_reset(monkeypatch):
 
 def test_max17048_byte_order():
     assert _swap16(0x3412) == 0x1234
+
+
+def test_openrouter_uses_plain_messages_api():
+    client = NS(messages=FakeMessages([NS(stop_reason="end_turn", content=[text("Hi.")])]))
+    devices = build_devices("mock")
+    agent = Agent(DeviceTools(devices), client=client, provider="openrouter",
+                  model="anthropic/claude-opus-5.5")
+    assert agent.ask("hi") == "Hi."
+    call = client.messages.calls[0]
+    assert call["model"] == "anthropic/claude-opus-5.5"
+    assert "betas" not in call and "fallbacks" not in call
+
+
+def test_openrouter_config(monkeypatch, tmp_path):
+    from pi_agent.config import Config, openrouter_model_id
+    assert openrouter_model_id("claude-opus-5-5") == "anthropic/claude-opus-5.5"
+    assert openrouter_model_id("claude-opus-5") == "anthropic/claude-opus-5"
+    assert openrouter_model_id("openai/gpt-x") == "openai/gpt-x"
+    for k in ("OPENROUTER_API_KEY", "PI_AGENT_PROVIDER", "PI_AGENT_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    env = tmp_path / "user.env"
+    env.write_text("OPENROUTER_API_KEY=sk-or-test\n")
+    cfg = Config.from_env(dotenv=None, user_env=env)
+    assert cfg.provider == "openrouter"
+    assert cfg.model == "anthropic/claude-opus-5.5"
+    assert "sk-or-test" not in repr(cfg)

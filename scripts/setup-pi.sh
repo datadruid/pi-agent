@@ -38,5 +38,5 @@ echo
 echo "Done. Next:"
 echo "  1. Reboot so the overlays load, then check: i2cdetect -y 1 (expect 0x36, 0x5a), arecord -l, aplay -l"
 echo "  2. Edit .env: PI_AGENT_HARDWARE=pi, PI_AGENT_VOSK_MODEL=$(pwd)/models/vosk-model-small-en-us-0.15"
-echo "  3. Sign in: ant auth login   (or put ANTHROPIC_API_KEY in .env)"
+echo "  3. Credentials: put OPENROUTER_API_KEY (or ANTHROPIC_API_KEY) in ~/.pi-agent.env or .env"
 echo "  4. Try it: .venv/bin/python -m pi_agent --text   then   .venv/bin/python -m pi_agent -v"
