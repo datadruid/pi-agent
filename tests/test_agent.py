@@ -153,3 +153,34 @@ def test_menu_select_on_screen():
         assert d.screen == "menu"
     finally:
         d.close()
+
+
+def test_cloud_stt_posts_wav_and_falls_back():
+    from pi_agent.hardware.audio import RATE, CloudSpeechToText
+
+    seen = {}
+
+    def post(body, content_type):
+        seen["body"], seen["type"] = body, content_type
+        return {"text": " set a timer "}
+
+    stt = CloudSpeechToText("k123")
+    stt._post = post
+    pcm = b"\x00\x00" * RATE  # one second of silence
+    assert stt.transcribe(pcm) == "set a timer"
+    assert seen["type"].startswith("multipart/form-data; boundary=")
+    assert b"whisper-large-v3-turbo" in seen["body"] and b"RIFF" in seen["body"]
+    assert b'name="language"' in seen["body"]
+    seen.clear()
+    assert stt.transcribe(b"\x00\x00" * 100) == "" and not seen  # a tap, no request
+
+    class Vosk:
+        def transcribe(self, pcm):
+            return "offline"
+
+    def down(body, content_type):
+        raise OSError("no network")
+
+    stt = CloudSpeechToText("k", fallback=Vosk())
+    stt._post = down
+    assert stt.transcribe(pcm) == "offline"

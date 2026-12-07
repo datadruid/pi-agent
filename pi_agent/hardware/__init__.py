@@ -3,6 +3,7 @@ the same methods, so the agent runs on a laptop, a Pi 4 bench, or the Zero."""
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from .audio import Audio
@@ -20,7 +21,20 @@ class Devices:
 def build_devices(kind: str, audio_device: str = "default", piper_voice: str = "") -> Devices:
     audio = Audio(device=audio_device, piper_voice=piper_voice, mock=(kind != "pi"))
     if kind == "pi":
-        return Devices(haptics=Haptics(), battery=Battery(), audio=audio)
+        # On the bench, parts arrive one at a time: use a mock for any I2C part
+        # that isn't wired yet instead of refusing to start.
+        try:
+            haptics = Haptics()
+        except Exception as exc:
+            logging.getLogger(__name__).warning("haptic driver not found (%s); using a mock", exc)
+            haptics = MockHaptics()
+        try:
+            battery = Battery()
+            battery.status()
+        except Exception as exc:
+            logging.getLogger(__name__).warning("fuel gauge not found (%s); using a mock", exc)
+            battery = MockBattery()
+        return Devices(haptics=haptics, battery=battery, audio=audio)
     return Devices(haptics=MockHaptics(), battery=MockBattery(), audio=audio)
 
 

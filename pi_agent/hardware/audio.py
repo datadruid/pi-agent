@@ -1,6 +1,8 @@
 """Record from the I2S mic and speak through the I2S amp, using ALSA tools.
 
-Speech-to-text uses Vosk (offline, small enough for the Zero 2 W). Text-to-speech
+Speech-to-text uses Whisper in the cloud the way FreeFlow does (Groq's
+OpenAI-compatible transcription endpoint by default, any compatible server works),
+or Vosk offline (small enough for the Zero 2 W), which is also the fallback. Text-to-speech
 uses Piper if a voice is configured, otherwise espeak-ng.
 """
 
@@ -73,3 +75,80 @@ class SpeechToText:
         rec = self._recognizer_cls(self._model, RATE)
         rec.AcceptWaveform(pcm)
         return json.loads(rec.FinalResult()).get("text", "").strip()
+
+
+def pcm_to_wav(pcm: bytes, rate: int = RATE) -> bytes:
+    import io
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+
+
+class CloudSpeechToText:
+    """Whisper over an OpenAI-compatible /audio/transcriptions endpoint (Groq by default),
+    the same speech-to-text path FreeFlow uses. Falls back to `fallback` when offline.
+    Standard library only, so nothing extra to install on the Pi."""
+
+    def __init__(
+        self,
+        api_key: str,
+        url: str = GROQ_STT_URL,
+        model: str = "whisper-large-v3-turbo",
+        language: str = "en",
+        prompt: str = "",
+        fallback: "SpeechToText | None" = None,
+        timeout_s: float = 15.0,
+    ) -> None:
+        self.url, self.model, self.language, self.prompt = url, model, language, prompt
+        self._api_key = api_key
+        self.fallback = fallback
+        self.timeout_s = timeout_s
+
+    def _post(self, body: bytes, content_type: str) -> dict:
+        import urllib.request
+
+        headers = {"Content-Type": content_type, "User-Agent": "pi-agent"}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+        req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+            return json.loads(resp.read())
+
+    def _form(self, wav: bytes) -> tuple[bytes, str]:
+        import uuid
+
+        boundary = uuid.uuid4().hex
+        fields = {"model": self.model, "response_format": "json", "temperature": "0"}
+        if self.language:
+            fields["language"] = self.language
+        if self.prompt:
+            fields["prompt"] = self.prompt
+        parts = []
+        for k, v in fields.items():
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
+            f"Content-Type: audio/wav\r\n\r\n".encode() + wav + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode())
+        return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+    def transcribe(self, pcm: bytes) -> str:
+        if len(pcm) < RATE * 2 // 5:  # under 0.2 s: a tap, not speech
+            return ""
+        try:
+            return self._post(*self._form(pcm_to_wav(pcm))).get("text", "").strip()
+        except Exception as exc:
+            if self.fallback is None:
+                raise
+            log.warning("cloud speech-to-text failed (%s); using Vosk", exc)
+            return self.fallback.transcribe(pcm)

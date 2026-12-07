@@ -84,7 +84,9 @@ def status_rows(cfg: Config, agent: Agent) -> list[tuple[str, str]]:
         battery = agent.tools.devices.battery.status().describe()
     except OSError:
         battery = "no fuel gauge"
-    if cfg.hardware != "pi":
+    from .hardware.battery import MockBattery
+
+    if isinstance(agent.tools.devices.battery, MockBattery):
         battery += " (mock)"
     ssid = wifi_name() if wifi_up() else ""
     model = cfg.model.split("/")[-1].replace("claude-", "").replace("-", " ").title()
@@ -176,13 +178,31 @@ def watch_battery(cfg: Config, agent: Agent, stop: threading.Event, display: Any
             return
 
 
+def build_stt(cfg: Config) -> Any:
+    """Cloud Whisper (FreeFlow-style, Groq by default) with Vosk as the offline fallback."""
+    from .hardware.audio import GROQ_STT_URL, CloudSpeechToText, SpeechToText
+
+    vosk = SpeechToText(cfg.vosk_model) if cfg.vosk_model else None
+    if cfg.stt == "vosk":
+        if vosk is None:
+            raise SystemExit("Set PI_AGENT_VOSK_MODEL, or GROQ_API_KEY for cloud speech-to-text.")
+        return vosk
+    if cfg.stt not in ("groq", "cloud"):
+        raise SystemExit(f"Unknown PI_AGENT_STT {cfg.stt!r}: use groq or vosk")
+    if not cfg.stt_api_key and not cfg.stt_url:
+        raise SystemExit("PI_AGENT_STT=groq needs GROQ_API_KEY (free at console.groq.com).")
+    log.info("speech-to-text: %s via %s%s", cfg.stt_model, cfg.stt_url or "Groq",
+             ", Vosk fallback" if vosk else "")
+    return CloudSpeechToText(
+        cfg.stt_api_key, url=cfg.stt_url or GROQ_STT_URL, model=cfg.stt_model,
+        language=cfg.stt_language, fallback=vosk,
+    )
+
+
 def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
-    from .hardware.audio import SpeechToText
     from .hardware.buttons import Buttons
 
-    if not cfg.vosk_model:
-        raise SystemExit("Set PI_AGENT_VOSK_MODEL to an unpacked Vosk model for voice mode.")
-    stt = SpeechToText(cfg.vosk_model)
+    stt = build_stt(cfg)
     devices = agent.tools.devices
     buttons = Buttons()
     busy = threading.Lock()
