@@ -39,8 +39,9 @@ bash scripts/setup-pi.sh --emulate-zero   # drop the flag on the real Zero
 sudo reboot
 ```
 
-Then follow the steps the script prints. To run at boot, install
-[`scripts/pi-agent.service`](scripts/pi-agent.service).
+Then follow the steps the script prints. To start voice and the screen at boot
+(and restart if it ever stops), run `bash scripts/install-service.sh`. Logs:
+`journalctl -u pi-agent -f`.
 
 ## Layout
 
