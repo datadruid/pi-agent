@@ -26,6 +26,7 @@ class Config:
     effort: str = "low"
     hardware: str = "mock"  # "mock" or "pi"
     audio_device: str = "default"
+    mic_device: str = ""  # empty = same as audio_device
     vosk_model: str = ""
     piper_voice: str = ""
     idle_reset_s: int = 300
@@ -60,6 +61,7 @@ class Config:
             effort=e("PI_AGENT_EFFORT", cls.effort),
             hardware=e("PI_AGENT_HARDWARE", cls.hardware),
             audio_device=e("PI_AGENT_AUDIO_DEVICE", cls.audio_device),
+            mic_device=e("PI_AGENT_MIC_DEVICE", ""),
             vosk_model=e("PI_AGENT_VOSK_MODEL", cls.vosk_model),
             piper_voice=e("PI_AGENT_PIPER_VOICE", cls.piper_voice),
             idle_reset_s=int(e("PI_AGENT_IDLE_RESET_S", str(cls.idle_reset_s))),

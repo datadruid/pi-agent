@@ -217,6 +217,7 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
         if busy.locked():
             return
         flags["cancel"] = False
+        log.info("talk key down: recording")
         devices.haptics.play(Pattern.TICK)
         if display is not None:
             display.listening()
@@ -230,6 +231,7 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
             return
         try:
             pcm = devices.audio.stop_recording()
+            log.info("talk key up: %.1f s of audio", len(pcm) / 32000)
             if flags["cancel"]:
                 return
             text = stt.transcribe(pcm)
@@ -273,7 +275,7 @@ def main() -> None:
                         format="%(asctime)s %(name)s %(message)s")
 
     cfg = Config.from_env()
-    devices = build_devices(cfg.hardware, cfg.audio_device, cfg.piper_voice)
+    devices = build_devices(cfg.hardware, cfg.audio_device, cfg.piper_voice, cfg.mic_device)
     agent = Agent(
         DeviceTools(devices), model=cfg.model, effort=cfg.effort, idle_reset_s=cfg.idle_reset_s,
         provider=cfg.provider, api_key=cfg.openrouter_api_key,

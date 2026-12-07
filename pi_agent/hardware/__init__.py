@@ -18,8 +18,8 @@ class Devices:
     audio: Audio
 
 
-def build_devices(kind: str, audio_device: str = "default", piper_voice: str = "") -> Devices:
-    audio = Audio(device=audio_device, piper_voice=piper_voice, mock=(kind != "pi"))
+def build_devices(kind: str, audio_device: str = "default", piper_voice: str = "", mic_device: str = "") -> Devices:
+    audio = Audio(device=audio_device, piper_voice=piper_voice, mock=(kind != "pi"), mic_device=mic_device)
     if kind == "pi":
         # On the bench, parts arrive one at a time: use a mock for any I2C part
         # that isn't wired yet instead of refusing to start.

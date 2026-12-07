@@ -19,8 +19,11 @@ RATE = 16000
 
 
 class Audio:
-    def __init__(self, device: str = "default", piper_voice: str = "", mock: bool = False) -> None:
+    def __init__(
+        self, device: str = "default", piper_voice: str = "", mock: bool = False, mic_device: str = ""
+    ) -> None:
         self.device = device
+        self.mic_device = mic_device or device  # e.g. a USB mic while the speaker is the I2S amp
         self.piper_voice = piper_voice
         self.mock = mock
         self._rec: subprocess.Popen | None = None
@@ -30,7 +33,7 @@ class Audio:
         if self.mock:
             return
         self._rec = subprocess.Popen(
-            ["arecord", "-q", "-D", self.device, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
+            ["arecord", "-q", "-D", self.mic_device, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
             stdout=subprocess.PIPE,
         )
 
