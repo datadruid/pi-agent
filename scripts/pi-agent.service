@@ -1,5 +1,5 @@
 # Start the agent (voice + screen) at boot, and restart it if it stops.
-# Install with:  bash scripts/install-service.sh   (fills in your user and path)
+# Install with:  bash scripts/install-service.sh   (per-user, no sudo; --system for system-wide)
 # Settings come from .env in the checkout and ~/.pi-agent.env (keys).
 [Unit]
 Description=Pi pocket voice agent

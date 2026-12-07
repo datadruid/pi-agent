@@ -41,7 +41,7 @@ sudo reboot
 
 Then follow the steps the script prints. To start voice and the screen at boot
 (and restart if it ever stops), run `bash scripts/install-service.sh`. Logs:
-`journalctl -u pi-agent -f`.
+`journalctl _SYSTEMD_USER_UNIT=pi-agent.service -f`.
 
 ## Layout
 
