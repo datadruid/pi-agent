@@ -33,6 +33,11 @@ def ask_safely(agent: Agent, text: str) -> tuple[str, bool]:
         return "I can't reach the internet right now.", False
     except anthropic.AuthenticationError:
         return "My API credentials aren't set up.", False
+    except TypeError as exc:
+        # The SDK raises TypeError (not AuthenticationError) when no credentials exist at all.
+        if "authentication method" not in str(exc):
+            raise
+        return "My API credentials aren't set up.", False
     except anthropic.RateLimitError:
         return "I'm being rate limited. Try again in a minute.", False
     except anthropic.APIStatusError as exc:
