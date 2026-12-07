@@ -8,7 +8,7 @@ CONFIG=/boot/firmware/config.txt
 
 sudo apt-get update
 sudo apt-get install -y python3-venv python3-dev alsa-utils espeak-ng i2c-tools curl unzip \
-  python3-lgpio bluez pipewire wireplumber pipewire-pulse libspa-0.2-bluetooth
+  python3-lgpio python3-spidev python3-pil python3-numpy fonts-inter fonts-dejavu-core bluez pipewire wireplumber pipewire-pulse libspa-0.2-bluetooth
 
 add_line() { grep -qxF "$1" "$CONFIG" || echo "$1" | sudo tee -a "$CONFIG" >/dev/null; }
 

@@ -1,0 +1,58 @@
+# Screen: Waveshare Pico-LCD-2 on the Pi
+
+The Pico-LCD-2 is a 2" 320x240 IPS panel with an ST7789V controller and four keys.
+It's built to sit on a Raspberry Pi Pico, so on the Pi we wire it with jumper leads:
+the male ends go into the module's Pico-style header sockets, the female ends onto the
+Pi's 40-pin header. The pins below match the GPIO budget in `hardware-plan.md`, so the
+same wiring works on the Pi 4 bench and the Zero 2 W.
+
+Do the wiring with the Pi powered off.
+
+## Display (7 wires)
+
+| Pico-LCD-2 signal | Pico header label (pin) | Pi physical pin | Pi GPIO (BCM) |
+|---|---|---|---|
+| VCC | VSYS (39) | 1 (3V3) | 3.3 V power |
+| GND | GND (38) | 6 (GND) | ground |
+| DIN (MOSI) | GP11 (15) | 19 | GPIO10, SPI0 MOSI |
+| CLK | GP10 (14) | 23 | GPIO11, SPI0 SCLK |
+| CS | GP9 (12) | 24 | GPIO8, SPI0 CE0 |
+| DC | GP8 (11) | 22 | GPIO25 |
+| RST | GP12 (16) | 18 | GPIO24 |
+| BL (backlight) | GP13 (17) | 32 | GPIO12 (PWM, for dimming) |
+
+VSYS accepts 2.6 to 5.5 V. Use the Pi's 3.3 V pin so every signal stays at 3.3 V.
+The panel draws about 40 mA.
+
+## Keys (optional, 4 wires plus a ground)
+
+The keys short to ground when pressed; the Pi's internal pull-ups do the rest. Any
+spare GND on the module works for the common ground (GND (3), (8) or (13)).
+
+| Key | Pico header label (pin) | Pi physical pin | Pi GPIO | Role |
+|---|---|---|---|---|
+| KEY0 | GP15 (20) | 37 | GPIO26 | centre: hold to talk / select |
+| KEY1 | GP17 (22) | 29 | GPIO5 | menu |
+| KEY2 | GP2 (4) | 31 | GPIO6 | back / scroll up |
+| KEY3 | GP3 (5) | 33 | GPIO13 | forward / scroll down |
+
+## Software
+
+1. `bash scripts/setup-pi.sh` (turns SPI on and installs spidev, Pillow, numpy and the
+   Inter font). Reboot if SPI was off, then check `ls /dev/spidev0.0`.
+2. Colour bars first: `.venv/bin/python -m pi_agent.ui --test-pattern`
+   - Expect red, green, blue, white from left to right, with "TOP LEFT" top left.
+   - Red and blue swapped: add `--bgr`. Colours look like a negative: add `--no-invert`.
+   - Upside down: `--rotation 270`. Once right, save it in `.env` as
+     `PI_AGENT_SCREEN_ROTATION=270`, `PI_AGENT_SCREEN_BGR=1` or `PI_AGENT_SCREEN_INVERT=0`.
+3. Then the UI: `.venv/bin/python -m pi_agent.ui --demo`. It cycles the screens every
+   3 seconds until you press a key, then the keys drive it.
+4. No Pi to hand: `python -m pi_agent.ui --png out/` saves each screen as a PNG.
+
+## If the screen stays black or white
+
+- Backlight on but white: SPI isn't reaching the panel. Check DIN, CLK, CS and DC, and
+  that `/dev/spidev0.0` exists.
+- Fully black: check VCC, GND and BL.
+- Garbled or shifted image: shorten the leads, or lower the SPI clock in
+  `pi_agent/ui/st7789.py` (`speed_hz`, try 20 MHz).
