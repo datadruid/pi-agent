@@ -20,6 +20,9 @@ pi-agent = "pi_agent.__main__:main"
 [tool.setuptools]
 packages = ["pi_agent", "pi_agent.hardware", "pi_agent.ui"]
 
+[tool.setuptools.package-data]
+"pi_agent.ui" = ["fonts/*"]
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"

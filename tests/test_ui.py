@@ -24,3 +24,7 @@ def test_rgb565_is_big_endian():
 
 def test_colour_bars_size():
     assert colour_bars(320, 240).size == (320, 240)
+
+
+def test_bundled_inter_font_is_used():
+    assert "Inter" in font(16).getname()[0]

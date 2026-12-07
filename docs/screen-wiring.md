@@ -38,8 +38,8 @@ spare GND on the module works for the common ground (GND (3), (8) or (13)).
 
 ## Software
 
-1. `bash scripts/setup-pi.sh` (turns SPI on and installs spidev, Pillow, numpy and the
-   Inter font). Reboot if SPI was off, then check `ls /dev/spidev0.0`.
+1. `bash scripts/setup-pi.sh` (turns SPI on and installs spidev, Pillow and numpy; the Inter
+   font ships in the repo). Reboot if SPI was off, then check `ls /dev/spidev0.0`.
 2. Colour bars first: `.venv/bin/python -m pi_agent.ui --test-pattern`
    - Expect red, green, blue, white from left to right, with "TOP LEFT" top left.
    - Red and blue swapped: add `--bgr`. Colours look like a negative: add `--no-invert`.

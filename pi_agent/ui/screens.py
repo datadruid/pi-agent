@@ -26,13 +26,17 @@ FOOT_H = 30
 
 MENU_ITEMS = ["Ask Claude", "Recent chats", "Timers & reminders", "Status", "Settings"]
 
-_FONT_DIRS = [Path("/usr/share/fonts/opentype/inter"), Path("/usr/share/fonts/truetype/inter")]
+_FONT_DIRS = [
+    Path(__file__).parent / "fonts",  # bundled Inter subset (OFL), so the Pi needs no font package
+    Path("/usr/share/fonts/opentype/inter"),
+    Path("/usr/share/fonts/truetype/inter"),
+]
 _WEIGHTS = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"}
 
 
 @lru_cache(maxsize=None)
 def font(size: int, weight: int = 400) -> ImageFont.FreeTypeFont:
-    """Inter if installed (apt install fonts-inter), else DejaVu Sans, else Pillow's default."""
+    """Bundled Inter, else system Inter, else DejaVu Sans, else Pillow's default."""
     for d in _FONT_DIRS:
         for ext in ("otf", "ttf"):
             p = d / f"Inter-{_WEIGHTS[weight]}.{ext}"
