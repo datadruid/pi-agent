@@ -32,6 +32,7 @@ class Config:
     idle_reset_s: int = 300
     provider: str = "anthropic"  # "anthropic" or "openrouter"
     openrouter_api_key: str = field(default="", repr=False)
+    openrouter_provider: str = ""  # pin OpenRouter's upstream, e.g. amazon-bedrock/eu-west-1
     screen: str = "off"  # "off", "st7789" or "png:<file>"
     stt: str = "vosk"  # "groq" (cloud Whisper, like FreeFlow) or "vosk" (offline)
     stt_api_key: str = field(default="", repr=False)
@@ -57,6 +58,7 @@ class Config:
         return cls(
             provider=provider,
             openrouter_api_key=or_key,
+            openrouter_provider=e("PI_AGENT_OPENROUTER_PROVIDER", ""),
             model=model,
             effort=e("PI_AGENT_EFFORT", cls.effort),
             hardware=e("PI_AGENT_HARDWARE", cls.hardware),

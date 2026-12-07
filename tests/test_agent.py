@@ -184,3 +184,13 @@ def test_cloud_stt_posts_wav_and_falls_back():
     stt = CloudSpeechToText("k", fallback=Vosk())
     stt._post = down
     assert stt.transcribe(pcm) == "offline"
+
+
+def test_openrouter_provider_pinned_without_fallbacks():
+    msgs = FakeMessages([NS(stop_reason="end_turn", content=[text("ok")])])
+    agent = Agent(DeviceTools(build_devices("mock")), client=NS(messages=msgs), provider="openrouter",
+                  openrouter_provider="amazon-bedrock/eu-west-1")
+    agent.ask("hi")
+    assert msgs.calls[0]["extra_body"] == {
+        "provider": {"order": ["amazon-bedrock/eu-west-1"], "allow_fallbacks": False}
+    }

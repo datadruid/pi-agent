@@ -41,7 +41,9 @@ class Agent:
         client: Any | None = None,
         provider: str = "anthropic",
         api_key: str = "",
+        openrouter_provider: str = "",
     ) -> None:
+        self.openrouter_provider = openrouter_provider
         self.provider = provider
         self.client = client or make_client(provider, api_key)
         self.tools = tools
@@ -67,7 +69,13 @@ class Agent:
         )
         if self.provider == "openrouter":
             # OpenRouter speaks the Messages API but not Anthropic beta headers.
-            return self.client.messages.create(**common)
+            extra = {}
+            if self.openrouter_provider:
+                # Pin the upstream provider (e.g. amazon-bedrock/eu-west-1), no fallbacks.
+                extra["extra_body"] = {
+                    "provider": {"order": [self.openrouter_provider], "allow_fallbacks": False}
+                }
+            return self.client.messages.create(**common, **extra)
         return self.client.beta.messages.create(
             **common,
             # On a policy decline, the API retries on a fallback model in the same call.

@@ -279,6 +279,7 @@ def main() -> None:
     agent = Agent(
         DeviceTools(devices), model=cfg.model, effort=cfg.effort, idle_reset_s=cfg.idle_reset_s,
         provider=cfg.provider, api_key=cfg.openrouter_api_key,
+        openrouter_provider=cfg.openrouter_provider,
     )
     log.info("provider %s, model %s", cfg.provider, cfg.model)
 
