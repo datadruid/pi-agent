@@ -1,4 +1,4 @@
-"""Minimal ST7789 driver over spidev, for 320x240 panels such as the Waveshare Pico-LCD-2.
+"""Minimal ST7789 driver over spidev, for 320x240 panels such as the Waveshare 2inch LCD Module and Pico-LCD-2.
 
 No kernel overlay needed: only dtparam=spi=on. Pins are BCM numbers (see docs/screen-wiring.md).
 """
