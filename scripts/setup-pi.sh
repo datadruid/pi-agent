@@ -8,7 +8,7 @@ CONFIG=/boot/firmware/config.txt
 
 sudo apt-get update
 sudo apt-get install -y python3-venv python3-dev alsa-utils espeak-ng i2c-tools curl unzip \
-  python3-lgpio bluez pipewire wireplumber pipewire-pulse libspa-0.2-bluetooth
+  python3-lgpio python3-spidev python3-pil python3-numpy bluez pipewire wireplumber pipewire-pulse libspa-0.2-bluetooth
 
 add_line() { grep -qxF "$1" "$CONFIG" || echo "$1" | sudo tee -a "$CONFIG" >/dev/null; }
 
@@ -20,6 +20,8 @@ add_line "dtoverlay=googlevoicehat-soundcard"
 
 if [[ "${1:-}" == "--emulate-zero" ]]; then
   # Make a Pi 4 behave roughly like a Zero 2 W: 512 MB RAM, 1 GHz cap.
+  # Note: total_mem stops the Pi 4's USB ports starting (xhci timeout), so skip
+  # this flag if you need a USB mic or keyboard on the bench.
   add_line "total_mem=512"
   add_line "arm_freq=1000"
 fi

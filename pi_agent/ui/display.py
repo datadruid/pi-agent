@@ -1,0 +1,356 @@
+"""The live screen: holds the UI state and draws it from a background thread.
+
+The agent loop calls the state methods (listening, thinking, tool, answer, ...).
+
+Two styles:
+- "entity" (default from PI_AGENT_SCREEN_STYLE): the animated entity fills the
+  screen at a steady frame rate and the text/menus are laid over it. Its state
+  (idle, listening, thinking, ...) follows the UI state and eases between them.
+- "classic": the flat light/dark screens; redraws only when something changes.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import threading
+import time
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, Callable
+
+from . import overlay as ov
+from .screens import MENU_ITEMS, UIState, answer_max_scroll, render
+
+log = logging.getLogger(__name__)
+
+# How long a finished answer stays up before the screen returns home.
+ANSWER_HOLD_S = 45
+SCROLL_STEP = 44
+_TICK = {"listening": 0.1, "thinking": 0.33}
+DEFAULT_FPS = 15
+SLEEP_FPS = 6
+SLEEP_BACKLIGHT = 0.5  # entity style: the sleeping glow stays visible, dimmer
+
+TOOL_LABELS = {
+    "get_battery": "Checking the battery",
+    "get_time": "Checking the time",
+    "vibrate": "Buzzing",
+}
+
+
+def tool_label(name: str, args: dict[str, Any]) -> str:
+    if name == "set_volume":
+        return f"Setting volume to {args.get('percent', '?')}%"
+    return TOOL_LABELS.get(name, f"Tool: {name}")
+
+
+class Display:
+    """Thread-safe screen controller. `panel` needs .show(img); None = render only."""
+
+    def __init__(
+        self,
+        panel: Any | None = None,
+        status: Callable[[], list[tuple[str, str]]] | None = None,
+        style: str = "classic",
+        fps: float = DEFAULT_FPS,
+    ) -> None:
+        if style not in ("classic", "entity"):
+            raise ValueError(f"unknown screen style {style!r}: use entity or classic")
+        self.panel = panel
+        self.style = style
+        self.fps = max(1.0, fps)
+        self._status = status or (lambda: [])
+        self._state = UIState()
+        self._cond = threading.Condition()
+        self._dirty = True
+        self._stop = False
+        self._last_frame: bytes | None = None
+        self._answer_until = 0.0
+        self._started = time.monotonic()
+        self._approval: dict[str, Any] | None = None
+        self.on = True
+        self.frames = 0
+        self.level_source: Callable[[], float] | None = None  # live mic level 0..1
+        self.entity = None
+        self._mood = ""
+        if style == "entity":
+            from .entity import Entity
+
+            self.entity = Entity()
+            self._sync_entity(self._state)
+            self.entity.look = replace(self.entity.target)  # start settled, no ease-in
+        loop = self._loop_entity if style == "entity" else self._loop
+        self._thread = threading.Thread(target=loop, name="display", daemon=True)
+        self._thread.start()
+
+    # -- state changes (called from the agent loop and key handlers) ----------
+    def _set(self, **changes: Any) -> None:
+        with self._cond:
+            self._state = replace(self._state, **changes)
+            self._dirty = True
+            if self.entity is not None:
+                self._sync_entity(self._state)
+            self._cond.notify()
+
+    def _sync_entity(self, s: UIState) -> None:
+        """Point the entity at the state and place that fit this UI state (lock held)."""
+        mood = ov.entity_state(s)
+        if mood != self._mood:
+            self._mood = mood
+            self.entity.set_state(mood, after="idle" if mood == "completed" else None)
+        self.entity.move(**ov.entity_place(s))
+
+    @property
+    def mood(self) -> str:
+        """The entity's current state ("" in the classic style)."""
+        return self.entity.state if self.entity is not None else ""
+
+    @property
+    def screen(self) -> str:
+        return self._state.screen
+
+    @property
+    def state(self) -> UIState:
+        return self._state
+
+    def home(self) -> None:
+        self._set(screen="home", transcript="", steps=[], speaking=False, message="")
+
+    def listening(self) -> None:
+        self.wake()
+        self._set(screen="listening", transcript="", steps=[], answer="", answer_scroll=0)
+
+    def thinking(self, transcript: str) -> None:
+        self._set(screen="thinking", transcript=transcript, steps=[])
+
+    def tool(self, name: str, args: dict[str, Any]) -> None:
+        steps = [(label, True) for label, _ in self._state.steps]
+        self._set(steps=steps + [(tool_label(name, args), False)])
+
+    def answer(self, text: str, speaking: bool = False) -> None:
+        self._answer_until = time.monotonic() + ANSWER_HOLD_S
+        self._set(screen="answer", answer=text, answer_scroll=0, speaking=speaking, message="")
+
+    def done_speaking(self) -> None:
+        """Speech finished: the entity blooms (task completed) and settles to idle."""
+        self._answer_until = time.monotonic() + ANSWER_HOLD_S
+        self._set(speaking=False)
+
+    def error(self, message: str) -> None:
+        """Something failed (offline, bad key, ...): muted entity, message on screen."""
+        self._answer_until = time.monotonic() + ANSWER_HOLD_S
+        self._set(screen="error", message=message, speaking=False)
+
+    # -- approval -------------------------------------------------------------
+    def approval(self, prompt: str) -> None:
+        """Show a question that waits for centre (approve) or menu (cancel)."""
+        self.wake()
+        with self._cond:
+            self._approval = {"event": threading.Event(), "ok": False, "back": self._state.screen}
+        self._set(screen="approval", message=prompt)
+
+    def resolve_approval(self, ok: bool) -> bool:
+        """Answer the open approval; returns False if there wasn't one."""
+        with self._cond:
+            ap, self._approval = self._approval, None
+        if ap is None:
+            return False
+        ap["ok"] = ok
+        back = ap["back"] if ap["back"] in ("thinking", "answer") else "home"
+        self._set(screen=back, message="")
+        ap["event"].set()
+        return True
+
+    def request_approval(self, prompt: str, timeout: float = 60.0) -> bool:
+        """Blocking: show the approval and wait for the keys. Timeout = no."""
+        self.approval(prompt)
+        ap = self._approval
+        if ap is None or not ap["event"].wait(timeout):
+            self.resolve_approval(False)
+            return False
+        return bool(ap["ok"])
+
+    def battery(self, percent: int, charging: bool = False) -> None:
+        if (percent, charging) != (self._state.battery, self._state.charging):
+            self._set(battery=percent, charging=charging)
+
+    def wifi(self, up: bool) -> None:
+        if up != self._state.wifi:
+            self._set(wifi=up)
+
+    # -- keys -----------------------------------------------------------------
+    def toggle_menu(self) -> None:
+        self.wake()
+        if self.screen == "menu":
+            self.home()
+        else:
+            self._set(screen="menu")
+
+    def step(self, delta: int) -> None:
+        """Back (-1) / forward (+1): move the menu cursor or scroll an answer."""
+        self.wake()
+        s = self._state
+        if s.screen == "menu":
+            self._set(menu_sel=max(0, min(len(MENU_ITEMS) - 1, s.menu_sel + delta)))
+        elif s.screen == "answer":
+            self._answer_until = time.monotonic() + ANSWER_HOLD_S
+            top = (ov.answer_max_scroll if self.style == "entity" else answer_max_scroll)(s.answer)
+            self._set(answer_scroll=max(0, min(top, s.answer_scroll + delta * SCROLL_STEP)))
+
+    def show_status(self) -> None:
+        self._set(screen="status", status_rows=self._status())
+
+    def sleep(self) -> None:
+        """Until the next key press: entity style breathes a faint glow, classic turns the backlight off."""
+        self.on = False
+        if self.style == "entity":
+            self._set(screen="sleeping")
+            level = SLEEP_BACKLIGHT
+        else:
+            level = 0
+        if self.panel is not None and hasattr(self.panel, "brightness"):
+            self.panel.brightness(level)
+
+    def wake(self) -> None:
+        if not self.on:
+            self.on = True
+            if self.panel is not None and hasattr(self.panel, "brightness"):
+                self.panel.brightness(1.0)
+            if self._state.screen == "sleeping":
+                self.home()
+
+    # -- drawing --------------------------------------------------------------
+    def _loop(self) -> None:
+        minute = ""
+        while True:
+            with self._cond:
+                tick = _TICK.get(self._state.screen, 1.0)
+                if not self._dirty:
+                    self._cond.wait(timeout=tick)
+                if self._stop:
+                    return
+                s = self._state
+                dirty, self._dirty = self._dirty, False
+            if s.screen in ("answer", "error") and not s.speaking and time.monotonic() > self._answer_until:
+                self.home()
+                continue
+            now_minute = time.strftime("%H:%M")
+            if not dirty and s.screen not in _TICK and now_minute == minute:
+                continue
+            minute = now_minute
+            if s.screen == "listening":
+                t = time.monotonic() - self._started
+                s = replace(s, levels=[0.5 + 0.45 * math.sin(t * 7 + i * 0.9) for i in range(10)])
+            self._draw(s)
+
+    def _loop_entity(self) -> None:
+        """Steady frame rate: entity frame + cached overlay for the current UI state."""
+        layer, layer_key = None, None
+        last = time.monotonic()
+        while True:
+            t0 = time.monotonic()
+            with self._cond:
+                if self._stop:
+                    return
+                s = self._state
+                self.entity.level = None
+                if s.screen == "listening" and self.level_source is not None:
+                    try:
+                        self.entity.level = float(self.level_source())
+                    except Exception:
+                        self.entity.level = None
+                self.entity.update(t0 - last)
+            last = t0
+            if s.screen in ("answer", "error") and not s.speaking and t0 > self._answer_until:
+                self.home()
+                continue
+            key = (repr(replace(s, levels=[], now=None)), time.strftime("%H:%M"))
+            if key != layer_key:
+                layer, layer_key = ov.render_overlay(s), key
+            img = ov.compose(self.entity.render(), layer)
+            self.frames += 1
+            if self.panel is not None:
+                try:
+                    self.panel.show(img)
+                except Exception:
+                    log.exception("screen update failed")
+            fps = SLEEP_FPS if s.screen == "sleeping" else self.fps
+            wait = 1.0 / fps - (time.monotonic() - t0)
+            if wait > 0:
+                with self._cond:
+                    if not self._stop:
+                        self._cond.wait(timeout=wait)
+
+    def _draw(self, s: UIState) -> None:
+        img = render(s)
+        frame = img.tobytes()
+        if frame == self._last_frame:
+            return
+        self._last_frame = frame
+        self.frames += 1
+        if self.panel is not None and self.on:
+            try:
+                self.panel.show(img)
+            except Exception:  # never let the screen take the agent down
+                log.exception("screen update failed")
+
+    def close(self) -> None:
+        with self._cond:
+            self._stop = True
+            self._cond.notify()
+        self._thread.join(timeout=2)
+
+
+class PngPanel:
+    """Stand-in panel that saves each frame, for laptops and tests."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def show(self, img) -> None:
+        img.save(self.path)
+
+
+def build_display(kind: str, status: Callable[[], list[tuple[str, str]]] | None = None) -> Display | None:
+    """kind: "off", "st7789" (the SPI panel) or "png:<file>" (save frames, for laptops).
+
+    PI_AGENT_SCREEN_STYLE = entity (default) | classic; PI_AGENT_SCREEN_FPS (default 15).
+    """
+    import os
+
+    if not kind or kind == "off":
+        return None
+    style = os.environ.get("PI_AGENT_SCREEN_STYLE", "entity") or "entity"
+    fps = float(os.environ.get("PI_AGENT_SCREEN_FPS", DEFAULT_FPS) or DEFAULT_FPS)
+    if kind.startswith("png:"):
+        return Display(PngPanel(Path(kind[4:])), status, style=style, fps=fps)
+    if kind == "st7789":
+        from .st7789 import ST7789
+
+        e = os.environ.get
+        panel = ST7789(
+            rotation=int(e("PI_AGENT_SCREEN_ROTATION", "90")),
+            bgr=e("PI_AGENT_SCREEN_BGR") == "1",
+            invert=e("PI_AGENT_SCREEN_INVERT") != "0",
+            tuned=e("PI_AGENT_SCREEN_TUNED") != "0",
+        )
+        return Display(panel, status, style=style, fps=fps)
+    raise SystemExit(f"Unknown PI_AGENT_SCREEN {kind!r}: use off, st7789 or png:<file>")
+
+
+def wifi_up(iface: str = "wlan0") -> bool:
+    try:
+        return Path(f"/sys/class/net/{iface}/operstate").read_text().strip() == "up"
+    except OSError:
+        return False
+
+
+def wifi_name() -> str:
+    import subprocess
+
+    try:
+        out = subprocess.run(["iwgetid", "-r"], capture_output=True, text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    return out

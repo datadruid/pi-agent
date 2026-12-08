@@ -8,9 +8,10 @@ Development happens on a Pi 4 B until the Zero arrives.
 
 ## How it works
 
-Hold the centre button and talk. The Pi records from the I2S mic, transcribes
-offline with Vosk, sends the text to Claude (`claude-opus-5-5` at low effort, so
-replies come back quickly), and speaks the reply through the I2S amp with Piper
+Hold the centre button and talk. The Pi records from the mic, transcribes with
+Whisper on Groq (Vosk offline as the fallback), sends the text to Claude
+(`claude-haiku-5-5` via OpenRouter, pinned to Bedrock eu-west-1, so replies come
+back quickly), and speaks the reply through the I2S amp with Piper
 or espeak-ng. Haptic ticks tell you when it's listening and when it's answering.
 
 The agent loop runs on the Pi, so its tools act on the device directly:
@@ -39,8 +40,9 @@ bash scripts/setup-pi.sh --emulate-zero   # drop the flag on the real Zero
 sudo reboot
 ```
 
-Then follow the steps the script prints. To run at boot, install
-[`scripts/pi-agent.service`](scripts/pi-agent.service).
+Then follow the steps the script prints. To start voice and the screen at boot
+(and restart if it ever stops), run `bash scripts/install-service.sh`. Logs:
+`journalctl _SYSTEMD_USER_UNIT=pi-agent.service -f`.
 
 ## Layout
 

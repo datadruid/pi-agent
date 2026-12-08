@@ -9,7 +9,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Real hardware on the Pi (I2C, GPIO). Not needed for --text mode on a laptop.
-pi = ["smbus2>=0.5", "gpiozero>=2.0", "lgpio>=0.2"]
+pi = ["smbus2>=0.5", "gpiozero>=2.0", "lgpio>=0.2", "spidev>=3.6", "pillow>=10", "numpy>=1.24"]
 # Offline speech-to-text. Download a small model separately (see README).
 speech = ["vosk>=0.3.45"]
 dev = ["pytest>=8"]
@@ -18,7 +18,10 @@ dev = ["pytest>=8"]
 pi-agent = "pi_agent.__main__:main"
 
 [tool.setuptools]
-packages = ["pi_agent", "pi_agent.hardware"]
+packages = ["pi_agent", "pi_agent.hardware", "pi_agent.ui"]
+
+[tool.setuptools.package-data]
+"pi_agent.ui" = ["fonts/*"]
 
 [build-system]
 requires = ["setuptools>=68"]

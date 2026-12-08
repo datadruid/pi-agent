@@ -2,6 +2,7 @@
 
     python -m pi_agent --text     # type to chat (laptop or Pi, mock hardware ok)
     python -m pi_agent            # voice: hold the centre button to talk (Pi)
+    add --screen to drive the SPI screen (or set PI_AGENT_SCREEN=st7789)
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import logging
 import signal
 import subprocess
 import threading
+from typing import Any
 
 import anthropic
 
@@ -25,10 +27,10 @@ BATTERY_CHECK_S = 60
 SHUTDOWN_PERCENT = 5
 
 
-def ask_safely(agent: Agent, text: str) -> tuple[str, bool]:
+def ask_safely(agent: Agent, text: str, display: Any = None) -> tuple[str, bool]:
     """Returns (reply, ok). Network trouble becomes a spoken message, not a crash."""
     try:
-        return agent.ask(text), True
+        return agent.ask(text, on_tool=display.tool if display is not None else None), True
     except anthropic.APIConnectionError:
         return "I can't reach the internet right now.", False
     except anthropic.AuthenticationError:
@@ -45,7 +47,14 @@ def ask_safely(agent: Agent, text: str) -> tuple[str, bool]:
         return "Something went wrong talking to the server.", False
 
 
-def run_text(agent: Agent) -> None:
+def run_text(agent: Agent, display: Any = None) -> None:
+    if display is not None:
+        try:
+            from .hardware.buttons import Buttons
+
+            attach_screen_keys(Buttons(only=("menu", "back", "forward", "centre")), display, agent, talk=False)
+        except Exception as exc:  # keys not wired, or not on a Pi
+            log.info("screen keys unavailable: %s", exc)
     print("Type a message (Ctrl-D to quit, /reset for a new conversation).")
     while True:
         try:
@@ -59,14 +68,110 @@ def run_text(agent: Agent) -> None:
             agent.reset()
             print("(new conversation)")
             continue
-        reply, _ = ask_safely(agent, text)
+        if display is not None:
+            display.thinking(text)
+        reply, ok = ask_safely(agent, text, display)
+        if display is not None:
+            display.answer(reply) if ok else display.error(reply)
         print(reply)
 
 
-def watch_battery(cfg: Config, agent: Agent, stop: threading.Event) -> None:
+def status_rows(cfg: Config, agent: Agent) -> list[tuple[str, str]]:
+    """What the Status screen shows."""
+    from .ui.display import wifi_name, wifi_up
+
+    try:
+        battery = agent.tools.devices.battery.status().describe()
+    except OSError:
+        battery = "no fuel gauge"
+    from .hardware.battery import MockBattery
+
+    if isinstance(agent.tools.devices.battery, MockBattery):
+        battery += " (mock)"
+    ssid = wifi_name() if wifi_up() else ""
+    model = cfg.model.split("/")[-1].replace("claude-", "").replace("-", " ").title()
+    turns = sum(1 for m in agent.messages if m["role"] == "user" and isinstance(m["content"], str))
+    return [
+        ("Battery", battery),
+        ("Wi-Fi", ssid or ("Connected" if wifi_up() else "Offline")),
+        ("Model", model),
+        ("Provider", "OpenRouter" if cfg.provider == "openrouter" else "Anthropic"),
+        ("Conversation", f"{turns} question{'s' if turns != 1 else ''}"),
+        ("Hardware", cfg.hardware),
+    ]
+
+
+def attach_screen_keys(buttons: Any, display: Any, agent: Agent, talk: bool) -> dict[str, bool]:
+    """Menu / back / forward drive the screen. Without talk, centre selects too.
+
+    Returns a shared flag dict the voice loop uses to cancel a turn from the menu key."""
+    flags = {"cancel": False}
+    haptics = agent.tools.devices.haptics
+
+    def menu() -> None:
+        if display.screen == "approval":
+            display.resolve_approval(False)
+            haptics.play(Pattern.BUZZ)
+            return
+        if display.screen in ("listening", "thinking"):
+            flags["cancel"] = True
+            display.home()
+            haptics.play(Pattern.BUZZ)
+            return
+        display.toggle_menu()
+
+    buttons.on("menu", menu)
+    buttons.on("back", lambda: display.step(-1))
+    buttons.on("forward", lambda: display.step(+1))
+    if not talk:
+        buttons.on("centre", lambda: select(display, agent))
+    return flags
+
+
+def select(display: Any, agent: Agent) -> None:
+    """Centre key on the menu or status screen."""
+    haptics = agent.tools.devices.haptics
+    if not display.on:
+        display.wake()
+        return
+    if display.screen == "approval":
+        display.resolve_approval(True)
+        haptics.play(Pattern.CONFIRM)
+        return
+    if display.screen == "status":
+        display.toggle_menu()
+        return
+    if display.screen != "menu":
+        return
+    choice = display.state.menu_sel
+    haptics.play(Pattern.TICK)
+    if choice == 0:  # Ask Claude
+        display.home()
+    elif choice == 1:  # New conversation
+        agent.reset()
+        haptics.play(Pattern.CONFIRM)
+        display.home()
+    elif choice == 2:  # Status
+        display.show_status()
+    elif choice == 3:  # Screen off
+        display.home()
+        display.sleep()
+
+
+def watch_battery(cfg: Config, agent: Agent, stop: threading.Event, display: Any = None) -> None:
     devices = agent.tools.devices
     warned = False
-    while not stop.wait(BATTERY_CHECK_S):
+    while True:
+        if display is not None:
+            from .ui.display import wifi_up
+
+            display.wifi(wifi_up())
+            try:
+                display.battery(round(devices.battery.status().percent))
+            except OSError:
+                pass
+        if stop.wait(BATTERY_CHECK_S):
+            return
         try:
             status = devices.battery.status()
         except OSError as exc:
@@ -81,42 +186,91 @@ def watch_battery(cfg: Config, agent: Agent, stop: threading.Event) -> None:
             return
 
 
-def run_voice(cfg: Config, agent: Agent) -> None:
-    from .hardware.audio import SpeechToText
+def build_stt(cfg: Config) -> Any:
+    """Cloud Whisper (FreeFlow-style, Groq by default) with Vosk as the offline fallback."""
+    from .hardware.audio import GROQ_STT_URL, CloudSpeechToText, LazySpeechToText, SpeechToText
+
+    if cfg.stt == "vosk":
+        if not cfg.vosk_model:
+            raise SystemExit("Set PI_AGENT_VOSK_MODEL, or GROQ_API_KEY for cloud speech-to-text.")
+        return SpeechToText(cfg.vosk_model)
+    # as the fallback, Vosk loads only if the cloud fails (saves memory for other apps)
+    vosk = LazySpeechToText(cfg.vosk_model) if cfg.vosk_model else None
+    if cfg.stt not in ("groq", "cloud"):
+        raise SystemExit(f"Unknown PI_AGENT_STT {cfg.stt!r}: use groq or vosk")
+    if not cfg.stt_api_key and not cfg.stt_url:
+        raise SystemExit("PI_AGENT_STT=groq needs GROQ_API_KEY (free at console.groq.com).")
+    log.info("speech-to-text: %s via %s%s", cfg.stt_model, cfg.stt_url or "Groq",
+             ", Vosk fallback" if vosk else "")
+    return CloudSpeechToText(
+        cfg.stt_api_key, url=cfg.stt_url or GROQ_STT_URL, model=cfg.stt_model,
+        language=cfg.stt_language, fallback=vosk,
+    )
+
+
+def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
     from .hardware.buttons import Buttons
 
-    if not cfg.vosk_model:
-        raise SystemExit("Set PI_AGENT_VOSK_MODEL to an unpacked Vosk model for voice mode.")
-    stt = SpeechToText(cfg.vosk_model)
+    stt = build_stt(cfg)
     devices = agent.tools.devices
     buttons = Buttons()
     busy = threading.Lock()
+    flags = {"cancel": False}
+    selecting = {"now": False}  # centre pressed on a menu: its release isn't a turn
 
     def pressed() -> None:
+        if display is not None and (display.screen in ("menu", "status", "approval") or not display.on):
+            selecting["now"] = True
+            select(display, agent)
+            return
         if busy.locked():
             return
+        flags["cancel"] = False
+        log.info("talk key down: recording")
         devices.haptics.play(Pattern.TICK)
+        if display is not None:
+            display.listening()
         devices.audio.start_recording()
 
     def released() -> None:
+        if selecting["now"]:
+            selecting["now"] = False
+            return
         if not busy.acquire(blocking=False):
             return
         try:
             pcm = devices.audio.stop_recording()
+            log.info("talk key up: %.1f s of audio", len(pcm) / 32000)
+            if flags["cancel"]:
+                return
             text = stt.transcribe(pcm)
             log.info("heard: %r", text)
             if not text:
                 devices.haptics.play(Pattern.BUZZ)
+                if display is not None:
+                    display.home()
                 return
-            reply, ok = ask_safely(agent, text)
+            if display is not None:
+                display.thinking(text)
+            reply, ok = ask_safely(agent, text, display)
+            if flags["cancel"]:
+                return
             devices.haptics.play(Pattern.DOUBLE if ok else Pattern.BUZZ)
             log.info("reply: %r", reply)
+            if display is not None:
+                display.answer(reply, speaking=True) if ok else display.error(reply)
             devices.audio.speak(reply)
+            if display is not None and ok:
+                display.done_speaking()
         finally:
             busy.release()
 
     buttons.on_talk(pressed, released)
-    buttons.on("menu", lambda: (agent.reset(), devices.haptics.play(Pattern.CONFIRM)))
+    if display is not None:
+        display.level_source = lambda: devices.audio.level
+        flags = attach_screen_keys(buttons, display, agent, talk=True)
+    else:
+        buttons.on("menu", lambda: (agent.reset(), devices.haptics.play(Pattern.CONFIRM)))
     log.info("ready: hold the centre button to talk")
     signal.pause()
 
@@ -124,28 +278,38 @@ def run_voice(cfg: Config, agent: Agent) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="pi-agent")
     parser.add_argument("--text", action="store_true", help="chat by typing instead of voice")
+    parser.add_argument("--screen", action="store_true", help="drive the SPI screen (PI_AGENT_SCREEN=st7789)")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(asctime)s %(name)s %(message)s")
 
     cfg = Config.from_env()
-    devices = build_devices(cfg.hardware, cfg.audio_device, cfg.piper_voice)
+    devices = build_devices(cfg.hardware, cfg.audio_device, cfg.piper_voice, cfg.mic_device)
     agent = Agent(
         DeviceTools(devices), model=cfg.model, effort=cfg.effort, idle_reset_s=cfg.idle_reset_s,
         provider=cfg.provider, api_key=cfg.openrouter_api_key,
+        openrouter_provider=cfg.openrouter_provider,
     )
     log.info("provider %s, model %s", cfg.provider, cfg.model)
 
+    from .ui.display import build_display
+
+    display = build_display("st7789" if args.screen else cfg.screen, lambda: status_rows(cfg, agent))
+
     stop = threading.Event()
-    threading.Thread(target=watch_battery, args=(cfg, agent, stop), daemon=True).start()
+    threading.Thread(target=watch_battery, args=(cfg, agent, stop, display), daemon=True).start()
     try:
         if args.text:
-            run_text(agent)
+            run_text(agent, display)
         else:
-            run_voice(cfg, agent)
+            run_voice(cfg, agent, display)
     finally:
         stop.set()
+        if display is not None:
+            display.close()
+            if hasattr(display.panel, "sleep"):
+                display.panel.sleep()
 
 
 if __name__ == "__main__":

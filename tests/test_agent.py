@@ -38,7 +38,7 @@ def test_plain_reply():
     agent, _ = make_agent(client)
     assert agent.ask("hi") == "Hello there."
     call = client.beta.messages.calls[0]
-    assert call["model"] == "claude-opus-5-5"
+    assert call["model"] == "claude-haiku-5-5"
     assert call["thinking"] == {"type": "adaptive"}
     assert call["fallbacks"] == "default"
 
@@ -99,17 +99,17 @@ def test_openrouter_uses_plain_messages_api():
     client = NS(messages=FakeMessages([NS(stop_reason="end_turn", content=[text("Hi.")])]))
     devices = build_devices("mock")
     agent = Agent(DeviceTools(devices), client=client, provider="openrouter",
-                  model="anthropic/claude-opus-5.5")
+                  model="anthropic/claude-haiku-5.5")
     assert agent.ask("hi") == "Hi."
     call = client.messages.calls[0]
-    assert call["model"] == "anthropic/claude-opus-5.5"
+    assert call["model"] == "anthropic/claude-haiku-5.5"
     assert "betas" not in call and "fallbacks" not in call
 
 
 def test_openrouter_config(monkeypatch, tmp_path):
     from pi_agent.config import Config, openrouter_model_id
-    assert openrouter_model_id("claude-opus-5-5") == "anthropic/claude-opus-5.5"
-    assert openrouter_model_id("claude-opus-5") == "anthropic/claude-opus-5"
+    assert openrouter_model_id("claude-haiku-5-5") == "anthropic/claude-haiku-5.5"
+    assert openrouter_model_id("claude-haiku-5") == "anthropic/claude-haiku-5"
     assert openrouter_model_id("openai/gpt-x") == "openai/gpt-x"
     for k in ("OPENROUTER_API_KEY", "PI_AGENT_PROVIDER", "PI_AGENT_MODEL"):
         monkeypatch.delenv(k, raising=False)
@@ -117,5 +117,102 @@ def test_openrouter_config(monkeypatch, tmp_path):
     env.write_text("OPENROUTER_API_KEY=sk-or-test\n")
     cfg = Config.from_env(dotenv=None, user_env=env)
     assert cfg.provider == "openrouter"
-    assert cfg.model == "anthropic/claude-opus-5.5"
+    assert cfg.model == "anthropic/claude-haiku-5.5"
     assert "sk-or-test" not in repr(cfg)
+
+
+def test_on_tool_callback_sees_each_tool_before_it_runs():
+    client = fake_client(
+        NS(stop_reason="tool_use", content=[tool_use("t1", "get_time", {})]),
+        NS(stop_reason="end_turn", content=[text("It's noon.")]),
+    )
+    agent, _ = make_agent(client)
+    seen = []
+    assert agent.ask("time?", on_tool=lambda name, args: seen.append(name)) == "It's noon."
+    assert seen == ["get_time"]
+
+
+def test_menu_select_on_screen():
+    from pi_agent.__main__ import select
+    from pi_agent.ui.display import Display
+
+    client = fake_client(NS(stop_reason="end_turn", content=[text("hi")]))
+    agent, devices = make_agent(client)
+    agent.ask("hello")
+    d = Display(None)
+    try:
+        d.toggle_menu()
+        d.step(+1)  # New conversation
+        select(d, agent)
+        assert agent.messages == [] and d.screen == "home"
+        d.toggle_menu()
+        d.step(+1)
+        select(d, agent)  # Status
+        assert d.screen == "status"
+        select(d, agent)
+        assert d.screen == "menu"
+    finally:
+        d.close()
+
+
+def test_cloud_stt_posts_wav_and_falls_back():
+    from pi_agent.hardware.audio import RATE, CloudSpeechToText
+
+    seen = {}
+
+    def post(body, content_type):
+        seen["body"], seen["type"] = body, content_type
+        return {"text": " set a timer "}
+
+    stt = CloudSpeechToText("k123")
+    stt._post = post
+    pcm = b"\x00\x00" * RATE  # one second of silence
+    assert stt.transcribe(pcm) == "set a timer"
+    assert seen["type"].startswith("multipart/form-data; boundary=")
+    assert b"whisper-large-v3-turbo" in seen["body"] and b"RIFF" in seen["body"]
+    assert b'name="language"' in seen["body"]
+    seen.clear()
+    assert stt.transcribe(b"\x00\x00" * 100) == "" and not seen  # a tap, no request
+
+    class Vosk:
+        def transcribe(self, pcm):
+            return "offline"
+
+    def down(body, content_type):
+        raise OSError("no network")
+
+    stt = CloudSpeechToText("k", fallback=Vosk())
+    stt._post = down
+    assert stt.transcribe(pcm) == "offline"
+
+
+def test_openrouter_provider_pinned_without_fallbacks():
+    msgs = FakeMessages([NS(stop_reason="end_turn", content=[text("ok")])])
+    agent = Agent(DeviceTools(build_devices("mock")), client=NS(messages=msgs), provider="openrouter",
+                  openrouter_provider="amazon-bedrock/eu-west-1")
+    agent.ask("hi")
+    assert msgs.calls[0]["extra_body"] == {
+        "provider": {"order": ["amazon-bedrock/eu-west-1"], "allow_fallbacks": False}
+    }
+
+
+def test_vosk_fallback_loads_only_when_needed_and_unloads():
+    import time
+
+    from pi_agent.hardware.audio import LazySpeechToText
+
+    loads = []
+
+    class FakeVosk:
+        def __init__(self, path):
+            loads.append(path)
+
+        def transcribe(self, pcm):
+            return "hello"
+
+    lazy = LazySpeechToText("/models/vosk", idle_s=0.05, loader=FakeVosk)
+    assert not lazy.loaded and loads == []
+    assert lazy.transcribe(b"\0" * 10) == "hello"
+    assert lazy.loaded and loads == ["/models/vosk"]
+    time.sleep(0.2)
+    assert not lazy.loaded

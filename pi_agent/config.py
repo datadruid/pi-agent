@@ -22,15 +22,23 @@ def _load_dotenv(path: Path) -> None:
 
 @dataclass(frozen=True)
 class Config:
-    model: str = "claude-opus-5-5"
+    model: str = "claude-haiku-5-5"
     effort: str = "low"
     hardware: str = "mock"  # "mock" or "pi"
     audio_device: str = "default"
+    mic_device: str = ""  # empty = same as audio_device
     vosk_model: str = ""
     piper_voice: str = ""
     idle_reset_s: int = 300
     provider: str = "anthropic"  # "anthropic" or "openrouter"
     openrouter_api_key: str = field(default="", repr=False)
+    openrouter_provider: str = ""  # pin OpenRouter's upstream, e.g. amazon-bedrock/eu-west-1
+    screen: str = "off"  # "off", "st7789" or "png:<file>"
+    stt: str = "vosk"  # "groq" (cloud Whisper, like FreeFlow) or "vosk" (offline)
+    stt_api_key: str = field(default="", repr=False)
+    stt_url: str = ""
+    stt_model: str = "whisper-large-v3-turbo"
+    stt_language: str = "en"
 
     @classmethod
     def from_env(
@@ -50,18 +58,26 @@ class Config:
         return cls(
             provider=provider,
             openrouter_api_key=or_key,
+            openrouter_provider=e("PI_AGENT_OPENROUTER_PROVIDER", ""),
             model=model,
             effort=e("PI_AGENT_EFFORT", cls.effort),
             hardware=e("PI_AGENT_HARDWARE", cls.hardware),
             audio_device=e("PI_AGENT_AUDIO_DEVICE", cls.audio_device),
+            mic_device=e("PI_AGENT_MIC_DEVICE", ""),
             vosk_model=e("PI_AGENT_VOSK_MODEL", cls.vosk_model),
             piper_voice=e("PI_AGENT_PIPER_VOICE", cls.piper_voice),
             idle_reset_s=int(e("PI_AGENT_IDLE_RESET_S", str(cls.idle_reset_s))),
+            screen=e("PI_AGENT_SCREEN", cls.screen),
+            stt=e("PI_AGENT_STT", "groq" if e("GROQ_API_KEY") else cls.stt),
+            stt_api_key=e("PI_AGENT_STT_API_KEY", e("GROQ_API_KEY", "")),
+            stt_url=e("PI_AGENT_STT_URL", ""),
+            stt_model=e("PI_AGENT_STT_MODEL", cls.stt_model),
+            stt_language=e("PI_AGENT_STT_LANGUAGE", cls.stt_language),
         )
 
 
 def openrouter_model_id(model: str) -> str:
-    """claude-opus-5-5 -> anthropic/claude-opus-5.5; ids with a slash pass through."""
+    """claude-haiku-5-5 -> anthropic/claude-haiku-5.5; ids with a slash pass through."""
     if "/" in model:
         return model
     return "anthropic/" + re.sub(r"-(\d+)-(\d+)$", r"-\1.\2", model)

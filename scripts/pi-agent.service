@@ -1,17 +1,18 @@
-# Start the agent at boot. Install with:
-#   sudo cp scripts/pi-agent.service /etc/systemd/system/ && sudo systemctl enable --now pi-agent
-# Adjust User and WorkingDirectory if your user or clone path differ.
+# Start the agent (voice + screen) at boot, and restart it if it stops.
+# Install with:  bash scripts/install-service.sh   (per-user, no sudo; --system for system-wide)
+# Settings come from .env in the checkout and ~/.pi-agent.env (keys).
 [Unit]
 Description=Pi pocket voice agent
 After=network-online.target sound.target
 Wants=network-online.target
 
 [Service]
-User=pi
-WorkingDirectory=/home/pi/pi-agent
-ExecStart=/home/pi/pi-agent/.venv/bin/python -m pi_agent -v
-Restart=on-failure
-RestartSec=5
+User=@USER@
+WorkingDirectory=@DIR@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@DIR@/.venv/bin/python -m pi_agent -v
+Restart=always
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target

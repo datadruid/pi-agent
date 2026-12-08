@@ -108,8 +108,8 @@ this chip can stutter, so test that combination early.
 | 2, 3 | I2C (haptics, fuel gauge) |
 | 4 | PowerBoost LBO (low battery) |
 | 18, 19, 20, 21 | I2S (amp + mic) |
-| 8, 10, 11, 24, 25, 12 | SPI screen (CE0, MOSI, SCLK, RST, DC, backlight) |
-| 5, 6, 13, 16, 26 | Buttons: menu, back, forward, play, centre (push-to-talk) |
+| 8, 10, 11, 24, 25, 12 | SPI screen (CE0, MOSI, SCLK, RST, DC, backlight). Bench screen: Waveshare Pico-LCD-2, see `screen-wiring.md` |
+| 5, 6, 13, 27, 26 | Buttons: menu, back, forward, play, centre (push-to-talk). Not 16: the googlevoicehat overlay uses it for the amp |
 | 17 | Hold switch sense (optional, so the agent knows it's about to lose power) |
 
 Everything is on the 40-pin header the Pi 4 and Zero 2 W share, so wiring done on
