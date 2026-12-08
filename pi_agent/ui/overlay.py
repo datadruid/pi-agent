@@ -21,7 +21,7 @@ FG = (244, 244, 250, 255)
 MUTED = (182, 190, 215, 255)
 DIM = (120, 128, 155, 255)
 SHADOW = (0, 0, 12, 170)
-PANEL = (6, 8, 24, 168)
+PANEL = (6, 8, 24, 120)
 HILITE = (255, 255, 255, 46)
 ACCENT = (110, 205, 255, 255)
 WARN = (255, 182, 80, 255)
@@ -59,14 +59,10 @@ def entity_state(s: UIState) -> str:
 
 
 def entity_place(s: UIState) -> dict:
-    """Where the entity sits: centre, size and brightness, per screen."""
-    if s.screen == "answer":
-        return dict(cx=W / 2, cy=34, radius_scale=0.5, dim=1.0)
-    if s.screen in ("menu", "status"):
-        return dict(cx=W - 40, cy=H - 30, radius_scale=0.9, dim=0.55)
-    if s.screen in ("listening", "thinking", "approval", "error"):
-        return dict(cx=W / 2, cy=98, radius_scale=None, dim=None)
-    return dict(cx=W / 2, cy=112, radius_scale=None, dim=None)
+    """Where the entity sits: always the middle of the screen. Under reading panels
+    (answer, menu, status) it dims a little so the text stays easy to read."""
+    dim = 0.9 if s.screen in ("answer", "menu", "status") else None
+    return dict(cx=W / 2, cy=H / 2, radius_scale=None, dim=dim)
 
 
 # -- drawing helpers ----------------------------------------------------------
