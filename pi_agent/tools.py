@@ -1,0 +1,89 @@
+"""Tools the agent can call on the device itself."""
+
+from __future__ import annotations
+
+import datetime as dt
+import shutil
+import subprocess
+from typing import Any, Callable
+
+from .hardware import Devices, Pattern
+
+
+def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
+
+
+class DeviceTools:
+    """Tool definitions for the API, plus the code that runs them."""
+
+    def __init__(self, devices: Devices) -> None:
+        self.devices = devices
+        self._handlers: dict[str, Callable[[dict[str, Any]], str]] = {
+            "get_battery": self._get_battery,
+            "vibrate": self._vibrate,
+            "get_time": self._get_time,
+            "set_volume": self._set_volume,
+        }
+
+    # Keep this list in a fixed order so the prompt cache prefix stays stable.
+    @property
+    def definitions(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "name": "get_battery",
+                "description": "Battery charge percent and voltage of this device.",
+                "input_schema": _schema({}, []),
+                "strict": True,
+            },
+            {
+                "name": "vibrate",
+                "description": "Play a haptic pattern on the device, e.g. to confirm an action silently.",
+                "input_schema": _schema(
+                    {"pattern": {"type": "string", "enum": [p.value for p in Pattern]}}, ["pattern"]
+                ),
+                "strict": True,
+            },
+            {
+                "name": "get_time",
+                "description": "Current local date and time on the device.",
+                "input_schema": _schema({}, []),
+                "strict": True,
+            },
+            {
+                "name": "set_volume",
+                "description": "Set speaker volume, 0 to 100 percent.",
+                "input_schema": _schema(
+                    {"percent": {"type": "integer", "minimum": 0, "maximum": 100}}, ["percent"]
+                ),
+                "strict": True,
+            },
+        ]
+
+    def run(self, name: str, args: dict[str, Any]) -> tuple[str, bool]:
+        """Run a tool. Returns (result text, is_error)."""
+        handler = self._handlers.get(name)
+        if handler is None:
+            return f"Unknown tool: {name}", True
+        try:
+            return handler(args), False
+        except Exception as exc:  # report to the model instead of crashing the loop
+            return f"{type(exc).__name__}: {exc}", True
+
+    def _get_battery(self, _: dict[str, Any]) -> str:
+        return self.devices.battery.status().describe()
+
+    def _vibrate(self, args: dict[str, Any]) -> str:
+        self.devices.haptics.play(Pattern(args["pattern"]))
+        return "ok"
+
+    def _get_time(self, _: dict[str, Any]) -> str:
+        return dt.datetime.now().astimezone().strftime("%A %d %B %Y, %H:%M %Z")
+
+    def _set_volume(self, args: dict[str, Any]) -> str:
+        percent = int(args["percent"])
+        if self.devices.audio.mock or not shutil.which("amixer"):
+            return f"volume set to {percent}% (simulated)"
+        # Softvol control name depends on the overlay; adjust after `amixer scontrols`.
+        subprocess.run(["amixer", "-q", "sset", "Master", f"{percent}%"], check=True)
+        return f"volume set to {percent}%"
