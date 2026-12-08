@@ -1,4 +1,40 @@
-# Screen: Waveshare Pico-LCD-2 on the Pi
+# Screen wiring
+
+Two Waveshare 2" panels work with this code. Both use the ST7789V controller at
+240x320, so the driver in `pi_agent/ui/st7789.py` is the same for each and the Pi
+pins are the same. Only the connector on the module side differs.
+
+Do the wiring with the Pi powered off.
+
+## Waveshare 2inch LCD Module (current screen)
+
+The module comes with an 8-wire cable: a small white connector on the module end and
+female jumper ends on the other. Push each jumper onto the Pi's 40-pin header:
+
+| Module pin | Cable colour | Pi physical pin | Pi GPIO (BCM) |
+|---|---|---|---|
+| VCC | purple | 1 (3V3) | 3.3 V power |
+| GND | white | 6 (GND) | ground |
+| DIN (MOSI) | green | 19 | GPIO10, SPI0 MOSI |
+| CLK | orange | 23 | GPIO11, SPI0 SCLK |
+| CS | yellow | 24 | GPIO8, SPI0 CE0 |
+| DC | blue | 22 | GPIO25 |
+| RST | brown | 18 | GPIO24 |
+| BL (backlight) | grey | 32 | GPIO12 (PWM, for dimming) |
+
+Check the colours against the labels printed next to the connector before plugging in;
+the order above is the order printed on the board, top to bottom. VCC accepts 3.3 V or
+5 V, but use 3.3 V (pin 1) so every signal stays at 3.3 V.
+
+This module has no keys. The four buttons (centre GPIO26, menu GPIO5, back GPIO6,
+forward GPIO13, see below) need their own switches from each GPIO to ground. If the
+Pico-LCD-2 is still wired up, its keys keep working as buttons: unplug only its seven
+display wires and leave the key wires and a ground in place.
+
+Then run the colour bar check under Software, because this module may sit the other
+way up from the Pico-LCD-2 and need `PI_AGENT_SCREEN_ROTATION=270`.
+
+## Waveshare Pico-LCD-2 (first bench screen)
 
 The Pico-LCD-2 is a 2" 320x240 IPS panel with an ST7789V controller and four keys.
 It's built to sit on a Raspberry Pi Pico, so on the Pi we wire it with jumper leads:
@@ -8,7 +44,7 @@ same wiring works on the Pi 4 bench and the Zero 2 W.
 
 Do the wiring with the Pi powered off.
 
-## Display (7 wires)
+### Display (7 wires)
 
 | Pico-LCD-2 signal | Pico header label (pin) | Pi physical pin | Pi GPIO (BCM) |
 |---|---|---|---|
@@ -24,7 +60,7 @@ Do the wiring with the Pi powered off.
 VSYS accepts 2.6 to 5.5 V. Use the Pi's 3.3 V pin so every signal stays at 3.3 V.
 The panel draws about 40 mA.
 
-## Keys (optional, 4 wires plus a ground)
+### Keys (optional, 4 wires plus a ground)
 
 The keys short to ground when pressed; the Pi's internal pull-ups do the rest. Any
 spare GND on the module works for the common ground (GND (3), (8) or (13)).
