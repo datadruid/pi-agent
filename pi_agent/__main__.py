@@ -70,9 +70,9 @@ def run_text(agent: Agent, display: Any = None) -> None:
             continue
         if display is not None:
             display.thinking(text)
-        reply, _ = ask_safely(agent, text, display)
+        reply, ok = ask_safely(agent, text, display)
         if display is not None:
-            display.answer(reply)
+            display.answer(reply) if ok else display.error(reply)
         print(reply)
 
 
@@ -109,6 +109,10 @@ def attach_screen_keys(buttons: Any, display: Any, agent: Agent, talk: bool) -> 
     haptics = agent.tools.devices.haptics
 
     def menu() -> None:
+        if display.screen == "approval":
+            display.resolve_approval(False)
+            haptics.play(Pattern.BUZZ)
+            return
         if display.screen in ("listening", "thinking"):
             flags["cancel"] = True
             display.home()
@@ -129,6 +133,10 @@ def select(display: Any, agent: Agent) -> None:
     haptics = agent.tools.devices.haptics
     if not display.on:
         display.wake()
+        return
+    if display.screen == "approval":
+        display.resolve_approval(True)
+        haptics.play(Pattern.CONFIRM)
         return
     if display.screen == "status":
         display.toggle_menu()
@@ -210,7 +218,7 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
     selecting = {"now": False}  # centre pressed on a menu: its release isn't a turn
 
     def pressed() -> None:
-        if display is not None and (display.screen in ("menu", "status") or not display.on):
+        if display is not None and (display.screen in ("menu", "status", "approval") or not display.on):
             selecting["now"] = True
             select(display, agent)
             return
@@ -249,15 +257,16 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
             devices.haptics.play(Pattern.DOUBLE if ok else Pattern.BUZZ)
             log.info("reply: %r", reply)
             if display is not None:
-                display.answer(reply, speaking=True)
+                display.answer(reply, speaking=True) if ok else display.error(reply)
             devices.audio.speak(reply)
-            if display is not None:
+            if display is not None and ok:
                 display.done_speaking()
         finally:
             busy.release()
 
     buttons.on_talk(pressed, released)
     if display is not None:
+        display.level_source = lambda: devices.audio.level
         flags = attach_screen_keys(buttons, display, agent, talk=True)
     else:
         buttons.on("menu", lambda: (agent.reset(), devices.haptics.play(Pattern.CONFIRM)))

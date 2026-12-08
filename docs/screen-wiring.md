@@ -45,9 +45,33 @@ spare GND on the module works for the common ground (GND (3), (8) or (13)).
    - Red and blue swapped: add `--bgr`. Colours look like a negative: add `--no-invert`.
    - Upside down: `--rotation 270`. Once right, save it in `.env` as
      `PI_AGENT_SCREEN_ROTATION=270`, `PI_AGENT_SCREEN_BGR=1` or `PI_AGENT_SCREEN_INVERT=0`.
-3. Then the UI: `.venv/bin/python -m pi_agent.ui --demo`. It cycles the screens every
-   3 seconds until you press a key, then the keys drive it.
-4. No Pi to hand: `python -m pi_agent.ui --png out/` saves each screen as a PNG.
+3. Then the UI: `.venv/bin/python -m pi_agent.ui --demo`. In the default entity style it
+   plays the animated entity through all nine states and prints the frame rate every 10 s.
+   `--style classic` shows the flat screens instead (they cycle until you press a key).
+4. No Pi to hand: `python -m pi_agent.ui --png out/` saves each screen as a PNG, and
+   `--gif out/` saves animated previews of the entity.
+
+## The entity
+
+The agent shows up as an abstract swirl of colour (`pi_agent/ui/entity.py`). It is drawn
+on an 80x60 grid with numpy and scaled up, so a frame costs a few milliseconds even on a
+Zero 2 W; the SPI transfer is the real limit (about 15 fps at 40 MHz).
+
+| Agent | Entity |
+|---|---|
+| Idle (home) | slow, gently drifting colour |
+| Listening | contracts and pulses with the mic level |
+| Thinking | a vortex that speeds up, bright core |
+| Working (a tool is running) | understated flowing ribbons |
+| Speaking | expanding rhythmic waves |
+| Awaiting approval | slow pulsing luminous centre (centre = yes, menu = no) |
+| Task completed | emerald and gold bloom, then back to idle |
+| Error / offline | muted colours, a slow amber ripple |
+| Sleeping (Screen off) | almost black, a faint breathing glow |
+
+Every state is a set of numbers (size, swirl, speeds, colours) and the entity eases
+towards the new set, so changes never cut. Text, menus and messages are drawn on a
+transparent layer over it (`pi_agent/ui/overlay.py`).
 
 ## If the screen stays black or white
 

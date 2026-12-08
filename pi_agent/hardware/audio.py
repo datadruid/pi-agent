@@ -8,10 +8,13 @@ uses Piper if a voice is configured, otherwise espeak-ng.
 
 from __future__ import annotations
 
+import array
 import json
 import logging
+import math
 import shutil
 import subprocess
+import threading
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +30,9 @@ class Audio:
         self.piper_voice = piper_voice
         self.mock = mock
         self._rec: subprocess.Popen | None = None
+        self._pcm = bytearray()
+        self._reader: threading.Thread | None = None
+        self.level = 0.0  # mic loudness 0..1 while recording, for the screen
 
     # -- recording (push-to-talk) -------------------------------------------
     def start_recording(self) -> None:
@@ -36,14 +42,29 @@ class Audio:
             ["arecord", "-q", "-D", self.mic_device, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
             stdout=subprocess.PIPE,
         )
+        self._pcm = bytearray()
+        self._reader = threading.Thread(target=self._read, args=(self._rec,), daemon=True)
+        self._reader.start()
+
+    def _read(self, rec: subprocess.Popen) -> None:
+        """Collect the audio and keep a loudness reading for the screen's entity."""
+        while True:
+            chunk = rec.stdout.read(1600)  # 50 ms at 16 kHz mono 16-bit
+            if not chunk:
+                break
+            self._pcm += chunk
+            self.level = mic_level(chunk)
+        self.level = 0.0
 
     def stop_recording(self) -> bytes:
         if self.mock or self._rec is None:
             return b""
         self._rec.terminate()
-        pcm, _ = self._rec.communicate()
-        self._rec = None
-        return pcm
+        self._rec.wait()
+        if self._reader is not None:
+            self._reader.join(timeout=2)
+        self._rec = self._reader = None
+        return bytes(self._pcm)
 
     # -- playback ------------------------------------------------------------
     def speak(self, text: str) -> None:
@@ -76,6 +97,17 @@ class Audio:
             return True
         log.warning("no TTS engine installed (piper or espeak-ng)")
         return False
+
+
+def mic_level(chunk: bytes) -> float:
+    """Rough loudness of 16-bit PCM, 0 (silence) .. 1 (loud speech)."""
+    n = len(chunk) // 2
+    if not n:
+        return 0.0
+    samples = array.array("h", chunk[: n * 2])
+    rms = math.sqrt(sum(x * x for x in samples) / n)
+    # speech at arm's length is roughly 500..5000 RMS; log scale feels natural
+    return max(0.0, min(1.0, math.log10(max(rms, 1.0) / 150) / math.log10(40)))
 
 
 def bluetooth_sink_active() -> bool:

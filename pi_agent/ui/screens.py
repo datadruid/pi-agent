@@ -74,7 +74,7 @@ def font(size: int, weight: int = 400) -> ImageFont.FreeTypeFont:
 
 @dataclass
 class UIState:
-    screen: str = "home"  # home | listening | thinking | answer | menu | status
+    screen: str = "home"  # home | listening | thinking | answer | menu | status | approval | error | sleeping
     battery: int = 100
     charging: bool = False
     wifi: bool = True
@@ -87,6 +87,7 @@ class UIState:
     levels: list[float] = field(default_factory=lambda: [0.2] * 10)  # mic levels 0..1
     status_rows: list[tuple[str, str]] = field(default_factory=list)
     now: float | None = None  # epoch seconds, for tests
+    message: str = ""  # approval question or error text
 
 
 def wrap(text: str, f: ImageFont.FreeTypeFont, width: int) -> list[str]:
@@ -274,10 +275,25 @@ def _status(d, s: UIState) -> None:
         y += 30
 
 
+def _message(d, s: UIState) -> None:
+    approval = s.screen == "approval"
+    _status_bar(d, s, "Needs your OK" if approval else "Problem")
+    f = font(16)
+    y = 80
+    for line in wrap(s.message, f, W - 36)[:4]:
+        _centred(d, y, line, f, FG)
+        y += 22
+    _footer(d, "Centre: approve · Menu: cancel" if approval else "Hold centre to try again")
+
+
 def render(s: UIState) -> Image.Image:
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
-    if s.screen == "answer":
+    if s.screen == "sleeping":
+        return Image.new("RGB", (W, H), (0, 0, 0))
+    if s.screen in ("approval", "error"):
+        _message(d, s)
+    elif s.screen == "answer":
         _answer(d, img, s)
     else:
         {
