@@ -194,3 +194,25 @@ def test_openrouter_provider_pinned_without_fallbacks():
     assert msgs.calls[0]["extra_body"] == {
         "provider": {"order": ["amazon-bedrock/eu-west-1"], "allow_fallbacks": False}
     }
+
+
+def test_vosk_fallback_loads_only_when_needed_and_unloads():
+    import time
+
+    from pi_agent.hardware.audio import LazySpeechToText
+
+    loads = []
+
+    class FakeVosk:
+        def __init__(self, path):
+            loads.append(path)
+
+        def transcribe(self, pcm):
+            return "hello"
+
+    lazy = LazySpeechToText("/models/vosk", idle_s=0.05, loader=FakeVosk)
+    assert not lazy.loaded and loads == []
+    assert lazy.transcribe(b"\0" * 10) == "hello"
+    assert lazy.loaded and loads == ["/models/vosk"]
+    time.sleep(0.2)
+    assert not lazy.loaded

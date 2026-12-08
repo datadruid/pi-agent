@@ -188,13 +188,14 @@ def watch_battery(cfg: Config, agent: Agent, stop: threading.Event, display: Any
 
 def build_stt(cfg: Config) -> Any:
     """Cloud Whisper (FreeFlow-style, Groq by default) with Vosk as the offline fallback."""
-    from .hardware.audio import GROQ_STT_URL, CloudSpeechToText, SpeechToText
+    from .hardware.audio import GROQ_STT_URL, CloudSpeechToText, LazySpeechToText, SpeechToText
 
-    vosk = SpeechToText(cfg.vosk_model) if cfg.vosk_model else None
     if cfg.stt == "vosk":
-        if vosk is None:
+        if not cfg.vosk_model:
             raise SystemExit("Set PI_AGENT_VOSK_MODEL, or GROQ_API_KEY for cloud speech-to-text.")
-        return vosk
+        return SpeechToText(cfg.vosk_model)
+    # as the fallback, Vosk loads only if the cloud fails (saves memory for other apps)
+    vosk = LazySpeechToText(cfg.vosk_model) if cfg.vosk_model else None
     if cfg.stt not in ("groq", "cloud"):
         raise SystemExit(f"Unknown PI_AGENT_STT {cfg.stt!r}: use groq or vosk")
     if not cfg.stt_api_key and not cfg.stt_url:

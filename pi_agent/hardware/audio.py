@@ -135,6 +135,52 @@ class SpeechToText:
         return json.loads(rec.FinalResult()).get("text", "").strip()
 
 
+class LazySpeechToText:
+    """Vosk that loads only when it's needed and lets go of the model after a while.
+
+    As the cloud fallback it usually never loads, which keeps ~150-200 MB free on the
+    Zero 2 W. After `idle_s` without use the model is released again."""
+
+    def __init__(self, model_path: str, idle_s: float = 300.0, loader=None) -> None:
+        self.model_path = model_path
+        self.idle_s = idle_s
+        self._loader = loader or SpeechToText
+        self._stt = None
+        self._lock = threading.Lock()
+        self._timer: threading.Timer | None = None
+
+    @property
+    def loaded(self) -> bool:
+        return self._stt is not None
+
+    def transcribe(self, pcm: bytes) -> str:
+        with self._lock:
+            if self._stt is None:
+                log.info("loading Vosk model %s", self.model_path)
+                self._stt = self._loader(self.model_path)
+            if self._timer is not None:
+                self._timer.cancel()
+            stt = self._stt
+        try:
+            return stt.transcribe(pcm)
+        finally:
+            if self.idle_s > 0:
+                with self._lock:
+                    self._timer = threading.Timer(self.idle_s, self.unload)
+                    self._timer.daemon = True
+                    self._timer.start()
+
+    def unload(self) -> None:
+        with self._lock:
+            if self._stt is not None:
+                log.info("releasing Vosk model")
+            self._stt = None
+            self._timer = None
+        import gc
+
+        gc.collect()
+
+
 def pcm_to_wav(pcm: bytes, rate: int = RATE) -> bytes:
     import io
     import wave
