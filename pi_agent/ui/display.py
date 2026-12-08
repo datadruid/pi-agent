@@ -333,6 +333,7 @@ def build_display(kind: str, status: Callable[[], list[tuple[str, str]]] | None 
             rotation=int(e("PI_AGENT_SCREEN_ROTATION", "90")),
             bgr=e("PI_AGENT_SCREEN_BGR") == "1",
             invert=e("PI_AGENT_SCREEN_INVERT") != "0",
+            tuned=e("PI_AGENT_SCREEN_TUNED") != "0",
         )
         return Display(panel, status, style=style, fps=fps)
     raise SystemExit(f"Unknown PI_AGENT_SCREEN {kind!r}: use off, st7789 or png:<file>")

@@ -54,7 +54,7 @@ spare GND on the module works for the common ground (GND (3), (8) or (13)).
 ## The entity
 
 The agent shows up as an abstract swirl of colour (`pi_agent/ui/entity.py`). It is drawn
-on an 80x60 grid with numpy and scaled up, so a frame costs a few milliseconds even on a
+on an 160x120 grid with numpy and scaled up, so a frame costs a few milliseconds even on a
 Zero 2 W; the SPI transfer is the real limit (about 15 fps at 40 MHz).
 
 | Agent | Entity |

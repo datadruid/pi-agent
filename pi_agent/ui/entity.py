@@ -6,7 +6,7 @@ core glow, pulses, ripples, palette). Changing state eases each parameter toward
 its new target, and all motion comes from phases that are integrated over time,
 so the entity never jumps: it is one living thing changing its behaviour.
 
-Rendering is a low-resolution numpy field (80x60 by default) scaled up with
+Rendering is a low-resolution numpy field (160x120 by default) scaled up with
 bilinear filtering, which keeps it to a few milliseconds a frame on a Zero 2 W.
 """
 
@@ -92,7 +92,7 @@ def _lerp(a, b, k):
 
 
 class Entity:
-    def __init__(self, width: int = 320, height: int = 240, grid: int = 80) -> None:
+    def __init__(self, width: int = 320, height: int = 240, grid: int = 160) -> None:
         self.w, self.h = width, height
         self.gw, self.gh = grid, round(grid * height / width)
         ys, xs = np.mgrid[0:self.gh, 0:self.gw].astype(np.float32)
