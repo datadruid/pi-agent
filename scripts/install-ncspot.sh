@@ -2,6 +2,8 @@
 # Spotify on the Pi through ncspot (github.com/hrkfdn/ncspot). Needs Spotify Premium.
 # Run from the repo root on the Pi:  bash scripts/install-ncspot.sh [build|config|login|service|all]
 #
+#   (If PipeWire's pulse server runs, the release download from github.com/hrkfdn/ncspot/releases,
+#    linux-arm64, unpacked to ~/.local/bin, is quicker: skip build.)
 #   build    compile ncspot for ALSA into ~/.local/bin (the project's ready-made Linux
 #            build only plays through PulseAudio, which Raspberry Pi OS Lite doesn't run).
 #            Uses rustup in your home folder, no sudo. About 30-60 minutes on a Pi 4.
@@ -42,19 +44,27 @@ build() {
 }
 
 config() {
-  local dev
+  local dev backend
   dev="$(env_value PI_AGENT_AUDIO_DEVICE)"
   mkdir -p ~/.config/ncspot
+  # A release download plays through PulseAudio (PipeWire's pulse server works);
+  # our own build plays straight to the ALSA device.
+  if ncspot --version >/dev/null 2>&1 && ldd "$(command -v ncspot)" 2>/dev/null | grep -q libpulse; then
+    backend='backend = "pulseaudio"'
+  else
+    backend="backend = \"alsa\"
+backend_device = \"${dev:-default}\""
+  fi
   cat > ~/.config/ncspot/config.toml <<TOML
 # Written by pi-agent scripts/install-ncspot.sh
-backend = "alsa"
-backend_device = "${dev:-default}"
+$backend
 bitrate = 160
 audio_cache = false
 notify = false
 gapless = true
 volnorm = true
 TOML
+  grep -q pulseaudio ~/.config/ncspot/config.toml && dev="the PulseAudio/PipeWire default output"
   echo "ncspot plays on ${dev:-default}. Run 'bash scripts/install-ncspot.sh config' again after switching profiles."
 }
 
