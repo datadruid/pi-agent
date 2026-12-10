@@ -134,3 +134,88 @@ def test_music_updates_dont_keep_the_screen_awake():
         assert d._idle_since == before and d.state.music_title == "Song"
     finally:
         d.close()
+
+
+class FakeWeb:
+    def __init__(self):
+        from pi_agent.hardware.music import Item
+        self.Item = Item
+
+    def available(self):
+        return True
+
+    def my_playlists(self):
+        return [self.Item("playlist", "Detectorists", "spotify:playlist:det", "Dev")]
+
+    def find(self, query, kind="any"):
+        from pi_agent.hardware.music import SpotifyWeb
+        return SpotifyWeb.find(self, query, kind)
+
+    def get(self, path, **params):
+        assert path == "/search"
+        return {"artists": {"items": [{"name": "Jungle", "uri": "spotify:artist:jun"}]},
+                "tracks": {"items": [{"name": "Back On 74", "uri": "spotify:track:b74",
+                                      "artists": [{"name": "Jungle"}]}]}}
+
+
+def test_play_by_name_and_wait_for_the_reply(tmp_path):
+    fake = FakeNcspot(tmp_path / "ncspot.sock")
+    opened = []
+    try:
+        music = Music(Ncspot(tmp_path / "ncspot.sock"), web=FakeWeb(), opener=opened.append)
+        assert music.play("detectorists playlist") == "Playing the playlist Detectorists."
+        assert opened == ["spotify:playlist:det"]
+        assert music.play("jungle") == "Playing Jungle."  # exact artist name beats the top track
+        assert music.play("74", "track").startswith("Playing Back On 74")
+        music.hold()
+        assert music.play("jungle").startswith("Will play")
+        assert opened[-1] == "spotify:track:b74"
+        music.release()
+        assert opened[-1] == "spotify:artist:jun"
+    finally:
+        fake.close()
+
+
+def test_token_is_refreshed_and_written_back(tmp_path, monkeypatch):
+    import io
+    import pi_agent.hardware.music as m
+
+    f = tmp_path / "rspotify_token.json"
+    f.write_text(json.dumps({"access_token": "old", "refresh_token": "r1", "expires_in": 3600,
+                             "expires_at": "2020-01-01T00:00:00.123456789Z", "scopes": ["streaming"]}))
+    sent = {}
+
+    def fake_urlopen(req, timeout=0):
+        sent["body"] = req.data.decode()
+        return io.BytesIO(json.dumps({"access_token": "new", "refresh_token": "r2", "expires_in": 3600}).encode())
+
+    monkeypatch.setattr(m.urllib.request, "urlopen", fake_urlopen)
+    web = m.SpotifyWeb(f)
+    assert web._token() == "new"
+    assert "refresh_token=r1" in sent["body"] and m.NCSPOT_WEB_CLIENT_ID in sent["body"]
+    saved = json.loads(f.read_text())
+    assert saved["refresh_token"] == "r2" and saved["scopes"] == ["streaming"]
+    assert web._token() == "new"  # fresh now: no second refresh
+    assert (f.stat().st_mode & 0o777) == 0o600
+
+
+def test_playlists_screen_on_touch():
+    from pi_agent.ui import portrait
+    from pi_agent.ui.screens import UIState
+
+    m = UIState(screen="menu")
+    assert portrait.hit(m, 260, portrait.MUSIC_TOP + 15) == ("library",)
+    lib = UIState(screen="library", library=[("Detectorists", "spotify:playlist:det"), ("Run", "spotify:playlist:r")])
+    portrait.render_overlay(lib)
+    portrait.render_overlay(UIState(screen="library", library=None))
+    y = portrait.LIB_TOP + portrait.LIB_ROW * 1 + 10
+    assert portrait.hit(lib, 100, y) == ("play_uri", "spotify:playlist:r", "Run")
+
+
+def test_touch_only_build_has_no_buttons(monkeypatch):
+    from pi_agent.hardware.buttons import Buttons
+
+    monkeypatch.setenv("PI_AGENT_BUTTONS", "off")
+    b = Buttons()  # must not touch GPIO
+    b.on_talk(lambda: None, lambda: None)
+    b.on("menu", lambda: None)

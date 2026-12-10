@@ -25,6 +25,7 @@ class DeviceTools:
             "get_time": self._get_time,
             "set_volume": self._set_volume,
             "music": self._music,
+            "play_music": self._play_music,
         }
 
     # Keep this list in a fixed order so the prompt cache prefix stays stable.
@@ -40,6 +41,17 @@ class DeviceTools:
                 "input_schema": _schema(
                     {"action": {"type": "string", "enum": list(self.devices.music.ACTIONS)}}, ["action"]
                 ),
+                "strict": True,
+            })
+            defs.append({
+                "name": "play_music",
+                "description": "Find music on Spotify by name and start playing it: an artist, album, song, or "
+                               "playlist (the person's own playlists are matched first). Use kind 'any' unless "
+                               "they said which. Liked Songs can't be started this way yet.",
+                "input_schema": _schema({
+                    "query": {"type": "string", "description": "What to play, e.g. 'Jungle' or 'Detectorists'"},
+                    "kind": {"type": "string", "enum": ["any", "artist", "album", "track", "playlist"]},
+                }, ["query", "kind"]),
                 "strict": True,
             })
         return defs
@@ -108,3 +120,8 @@ class DeviceTools:
         if self.devices.music is None:
             return "Music isn't set up on this device."
         return self.devices.music.do(args["action"])
+
+    def _play_music(self, args: dict[str, Any]) -> str:
+        if self.devices.music is None:
+            return "Music isn't set up on this device."
+        return self.devices.music.play(args["query"], args.get("kind", "any"))

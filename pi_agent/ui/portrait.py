@@ -39,6 +39,7 @@ MUSIC_H = 104
 MUSIC_BTNS = [("previous", W / 2 - 70), ("toggle", W / 2), ("next", W / 2 + 70)]
 MUSIC_BTN_Y, MUSIC_BTN_R = MUSIC_TOP + 70, 20
 NOW_Y = 140  # home screen's now-playing line
+LIB_TOP, LIB_ROW, LIB_ROWS = 40, 44, 9  # playlists screen
 
 # Approval buttons
 APPROVE_Y0, APPROVE_Y1 = 410, 450
@@ -51,7 +52,7 @@ LINE_H = 20
 
 def entity_place(s: UIState) -> dict:
     """Always the middle of the screen; dimmer under reading panels."""
-    dim = 0.75 if s.screen in ("answer", "menu", "status") else None
+    dim = 0.75 if s.screen in ("answer", "menu", "status", "library") else None
     return dict(cx=W / 2, cy=H / 2 - 10, radius_scale=1.3, dim=dim)
 
 
@@ -240,11 +241,32 @@ def _menu(d, s):
     y = MUSIC_TOP
     d.rounded_rectangle((16, y, W - 16, y + MUSIC_H), radius=14, fill=PANEL)
     _text(d, (30, y + 10), "Music", font(13, 600), MUTED)
+    _text(d, (W - 30, y + 10), "Playlists ›", font(13, 600), ACCENT, "ra")
     label = _fit(_music_label(s) or "Nothing playing", font(14), W - 60)
     _text(d, (30, y + 30), label, font(14), FG if s.music_title else MUTED)
     for kind, cx in MUSIC_BTNS:
         _transport(d, kind, cx, MUSIC_BTN_Y, s.music_playing)
     _footer(d, "Swipe up to close")
+
+
+def _library(d, s):
+    _status_bar(d, s, "Playlists")
+    if s.library is None:
+        _centre_lines(d, "Loading your playlists…", 220, font(15), MUTED)
+    elif not s.library:
+        _centre_lines(d, "No playlists found. Ask out loud instead, e.g. \u201cplay Jungle\u201d.", 210,
+                      font(15), MUTED)
+    else:
+        rows = s.library[:LIB_ROWS]
+        d.rounded_rectangle((16, LIB_TOP - 6, W - 16, LIB_TOP + LIB_ROW * len(rows) + 2), radius=14, fill=PANEL)
+        f = font(15)
+        for i, (name, _) in enumerate(rows):
+            y = LIB_TOP + i * LIB_ROW
+            if i:
+                d.line((30, y - 2, W - 30, y - 2), fill=(255, 255, 255, 22))
+            _text(d, (30, y + LIB_ROW / 2 - 2), _fit(name, f, W - 90), f, FG, "lm")
+            d.polygon([(W - 50, y + 13), (W - 50, y + 29), (W - 37, y + 21)], fill=ACCENT)
+    _footer(d, "Tap to play · Swipe up to close")
 
 
 def _status(d, s):
@@ -292,7 +314,7 @@ def render_overlay(s: UIState) -> Image.Image:
         _answer(d, img, s)
     else:
         {"home": _home, "listening": _listening, "thinking": _thinking, "menu": _menu,
-         "status": _status, "approval": _approval, "error": _error}[s.screen](d, s)
+         "status": _status, "library": _library, "approval": _approval, "error": _error}[s.screen](d, s)
     return img
 
 
@@ -326,6 +348,8 @@ def hit(s: UIState, x: float, y: float) -> tuple | None:
             if y0 <= y <= y0 + SLIDER_H:
                 v = (x - SLIDER_X0) / (SLIDER_X1 - SLIDER_X0)
                 return (key, round(max(0.0, min(1.0, v)), 2))
+        if MUSIC_TOP <= y < MUSIC_TOP + 40 and x >= W / 2:
+            return ("library",)
         if MUSIC_TOP + 44 <= y <= MUSIC_TOP + MUSIC_H:
             for kind, cx in MUSIC_BTNS:
                 if abs(x - cx) <= 32:
@@ -333,4 +357,10 @@ def hit(s: UIState, x: float, y: float) -> tuple | None:
         return None
     if s.screen == "status":
         return ("close",)
+    if s.screen == "library" and s.library:
+        i = int((y - LIB_TOP) // LIB_ROW)
+        if 0 <= i < min(LIB_ROWS, len(s.library)) and y >= LIB_TOP:
+            name, uri = s.library[i]
+            return ("play_uri", uri, name)
+        return None
     return None

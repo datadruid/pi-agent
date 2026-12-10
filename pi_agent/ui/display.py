@@ -263,6 +263,10 @@ class Display:
         hit = getattr(self.ov, "hit", None)
         return hit(self._state, x, y) if hit else None
 
+    def show_library(self, items: list[tuple[str, str]] | None = None) -> None:
+        """Touch layout: the person's playlists to tap (None = still loading)."""
+        self._set(screen="library", library=items)
+
     def show_status(self) -> None:
         self._set(screen="status", status_rows=self._status())
 

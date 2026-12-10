@@ -12,6 +12,7 @@ import logging
 import signal
 import subprocess
 import threading
+import time
 from typing import Any
 
 import anthropic
@@ -159,6 +160,43 @@ def music_tap(agent: Agent, display: Any, kind: str) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+def show_library(agent: Agent, display: Any) -> None:
+    """Controls > Playlists: list the person's Spotify playlists to tap."""
+    music = agent.tools.devices.music
+    if music is None:
+        return
+    display.show_library(None)
+
+    def run() -> None:
+        try:
+            items = [(p.name, p.uri) for p in music.web.my_playlists()]
+        except Exception:
+            log.exception("loading playlists failed")
+            items = []
+        if display.screen == "library":
+            display.show_library(items)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def play_from_library(agent: Agent, display: Any, uri: str, name: str) -> None:
+    music = agent.tools.devices.music
+
+    def run() -> None:
+        try:
+            music.play_uri(uri, name)
+        except Exception:
+            log.exception("playing %s failed", name)
+            display.error("Couldn't start that playlist.")
+            return
+        time.sleep(1.5)
+        now = music.now()
+        display.music(now.title, now.artist, now.playing)
+
+    display.home()
+    threading.Thread(target=run, daemon=True).start()
+
+
 def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_pressed=None, talk_released=None,
                  ask=None) -> Any:
     """Touchscreen (PI_AGENT_TOUCH=gt911, portrait layout): hold to talk, tap, swipe."""
@@ -213,6 +251,10 @@ def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_presse
             display.set_level(brightness=action[1])
         elif name == "music":
             music_tap(agent, display, action[1])
+        elif name == "library":
+            show_library(agent, display)
+        elif name == "play_uri":
+            play_from_library(agent, display, action[1], action[2])
         elif name == "volume":
             percent = round(action[1] * 100)
             agent.tools.run("set_volume", {"percent": percent})
@@ -223,7 +265,7 @@ def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_presse
             display.wake()
             return
         screen = display.screen
-        if screen in ("menu", "status"):
+        if screen in ("menu", "status", "library"):
             if direction == "up":
                 display.home()
             return

@@ -8,14 +8,19 @@ through ncspot's IPC socket. It needs **Spotify Premium**.
 
 - A `music` tool for the agent: "what's playing?", "pause", "carry on",
   "next song", "previous", "turn the music down", "shuffle".
+- A `play_music` tool: "play Jungle", "play the album Rumours", "play my Detectorists
+  playlist". It looks the name up with the Spotify sign-in ncspot already holds
+  (your own playlists first, then Spotify search) and starts it through ncspot's
+  MPRIS interface on the session D-Bus.
 - Music pauses when you hold to talk and comes back once the reply is spoken.
   "Next song" asked mid-turn happens after the reply; "pause the music" keeps it paused.
 - On the touchscreen, the home screen shows what's playing (tap it to play or pause),
-  and Controls has a Music panel with previous, play/pause and next.
+  and Controls has a Music panel with previous, play/pause and next, plus
+  **Playlists ›**, a list of your playlists to tap.
 
-Playing a particular artist or song by name needs a search step and isn't built yet.
-For now, pick what to play in ncspot itself (`ssh` in and run `ncspot`), or let it
-carry on from your queue.
+The device is touch and voice only: nothing here needs a keyboard. Liked Songs
+can't be started yet (ncspot's MPRIS only opens albums, artists, tracks,
+playlists and shows).
 
 ## Install (on the Pi, from the repo root)
 

@@ -93,6 +93,7 @@ class UIState:
     music_title: str = ""  # now playing (ncspot), empty when nothing
     music_artist: str = ""
     music_playing: bool = False
+    library: list[tuple[str, str]] | None = None  # (name, uri) playlists; None while loading
 
 
 def wrap(text: str, f: ImageFont.FreeTypeFont, width: int) -> list[str]:
