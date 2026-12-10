@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 I2C_SLAVE = 0x0703
 STATUS_REG = 0x814E
-POINTS_REG = 0x8150
+POINTS_REG = 0x814F  # 8 bytes per point: track id, x lo, x hi, y lo, y hi, size lo, size hi, -
 
 HOLD_S = 0.35  # still for this long = a hold
 MOVE_PX = 24  # moved further than this = a swipe, not a tap or hold
