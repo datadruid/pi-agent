@@ -235,6 +235,7 @@ class Music:
 
     ACTIONS = ("now_playing", "play", "pause", "next", "previous", "louder", "quieter", "shuffle")
     STEP = 10  # volume percent per louder/quieter
+    START_WAIT = 6.0  # seconds to see playback start after opening something
 
     def __init__(self, player: Ncspot | None = None, web: SpotifyWeb | None = None, opener=None) -> None:
         self.player = player or Ncspot()
@@ -344,7 +345,19 @@ class Music:
                 self._resume = True
                 return f"Will play {label or uri} after this reply."
         self._open(uri)
-        return f"Playing {label or uri}."
+        return self._check_started(label or uri)
+
+    def _check_started(self, label: str, wait: float | None = None) -> str:
+        """Spotify sometimes refuses a track's key (librespot "audio key error"); say so."""
+        deadline = time.monotonic() + (self.START_WAIT if wait is None else wait)
+        while True:
+            now = self.now()
+            if now.playing:
+                return f"Playing {label}."
+            if time.monotonic() >= deadline:
+                return (f"Found {label}, but Spotify wouldn't start it just now "
+                        "(a known Spotify problem with this player). Try again in a little while.")
+            time.sleep(0.5)
 
     def toggle(self) -> None:
         self.do("pause" if self.now().playing else "play")

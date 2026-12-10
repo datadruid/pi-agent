@@ -162,7 +162,11 @@ def test_play_by_name_and_wait_for_the_reply(tmp_path):
     fake = FakeNcspot(tmp_path / "ncspot.sock")
     opened = []
     try:
-        music = Music(Ncspot(tmp_path / "ncspot.sock"), web=FakeWeb(), opener=opened.append)
+        def opener(uri):
+            opened.append(uri)
+            fake.playing = True
+
+        music = Music(Ncspot(tmp_path / "ncspot.sock"), web=FakeWeb(), opener=opener)
         assert music.play("detectorists playlist") == "Playing the playlist Detectorists."
         assert opened == ["spotify:playlist:det"]
         assert music.play("jungle") == "Playing Jungle."  # exact artist name beats the top track
@@ -172,6 +176,12 @@ def test_play_by_name_and_wait_for_the_reply(tmp_path):
         assert opened[-1] == "spotify:track:b74"
         music.release()
         assert opened[-1] == "spotify:artist:jun"
+
+        # Spotify refuses the track: say so instead of claiming it plays
+        music._open = opened.append
+        fake.playing = False
+        music.START_WAIT = 0.6
+        assert "wouldn't start" in music.play("jungle")
     finally:
         fake.close()
 
