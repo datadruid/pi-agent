@@ -185,6 +185,8 @@ def main() -> None:
                    help="st7796 = the 3.5inch 320x480 touch panel (portrait layout)")
     p.add_argument("--rotation", type=int, default=None)
     p.add_argument("--mirror", action="store_true", default=os.environ.get("PI_AGENT_SCREEN_MIRROR") == "1")
+    p.add_argument("--header-pins", action="store_true",
+                   help="3.5inch (F) plugged onto the header: DC 22, RST 27, BL 18, touch INT 4")
     p.add_argument("--touch-test", action="store_true", help="with --demo: print touch gestures")
     p.add_argument("--bgr", action="store_true", default=os.environ.get("PI_AGENT_SCREEN_BGR") == "1")
     p.add_argument("--theme", choices=["light", "dark"], help="screen colours (PI_AGENT_SCREEN_THEME)")
@@ -223,7 +225,11 @@ def main() -> None:
     from .st7789 import ST7789, ST7796
 
     cls = ST7796 if portrait else ST7789
-    lcd = cls(rotation=args.rotation, bgr=args.bgr, invert=not args.no_invert, mirror=args.mirror)
+    header = os.environ.get("PI_AGENT_SCREEN_PINS") == "header" or args.header_pins
+    if args.header_pins:
+        os.environ["PI_AGENT_SCREEN_PINS"] = "header"
+    pins = dict(dc=22, rst=27, backlight=18) if header else {}
+    lcd = cls(rotation=args.rotation, bgr=args.bgr, invert=not args.no_invert, mirror=args.mirror, **pins)
     if args.touch_test:
         from ..hardware.touch import build_touch
 

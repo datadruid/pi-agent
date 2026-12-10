@@ -365,7 +365,15 @@ def build_display(kind: str, status: Callable[[], list[tuple[str, str]]] | None 
 
         e = os.environ.get
         cls = ST7796 if portrait else ST7789
+        # PI_AGENT_SCREEN_PINS=header: the 3.5inch (F) plugged straight onto the 40-pin header
+        header = e("PI_AGENT_SCREEN_PINS") == "header"
+        pins = dict(
+            dc=int(e("PI_AGENT_SCREEN_DC", "22" if header else "25")),
+            rst=int(e("PI_AGENT_SCREEN_RST", "27" if header else "24")),
+            backlight=int(e("PI_AGENT_SCREEN_BL", "18" if header else "12")),
+        )
         panel = cls(
+            **pins,
             rotation=int(e("PI_AGENT_SCREEN_ROTATION", "0" if portrait else "90")),
             mirror=e("PI_AGENT_SCREEN_MIRROR") == "1",
             bgr=e("PI_AGENT_SCREEN_BGR") == "1",

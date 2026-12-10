@@ -26,6 +26,18 @@ same pins as the 2inch screen instead:
 | TP_RST | 11 | GPIO17 |
 | MISO | not connected | |
 
+### Without the 13-pin cable: plugged onto the header
+
+Some boards ship with only an 8-pin cable. Plugged straight on, the board uses its
+own pins (DC GPIO22, RST GPIO27, backlight GPIO18, touch INT GPIO4, touch RST
+GPIO17) and covers the whole header, so the I2S speaker and wired buttons are off:
+
+- Comment out `dtoverlay=googlevoicehat-soundcard` in `/boot/firmware/config.txt`
+  (it owns GPIO18) and reboot. Sound goes to Bluetooth earbuds or a USB speaker.
+- Add `PI_AGENT_SCREEN_PINS=header` to `.env`, and use `--header-pins` with
+  `python -m pi_agent.ui`.
+- The play button on GPIO27 is skipped automatically; touch replaces the buttons.
+
 Don't install Waveshare's st7796s kernel module or overlay: our driver uses spidev.
 Touch needs `/dev/i2c-1`: `sudo raspi-config nonint do_i2c 0`, or
 `sudo modprobe i2c-dev` and add `i2c-dev` to `/etc/modules`.

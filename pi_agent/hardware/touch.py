@@ -194,7 +194,7 @@ def build_touch(width: int, height: int, **handlers) -> TouchInput | None:
     try:
         panel = GT911(
             bus=int(e("PI_AGENT_TOUCH_BUS", "1")),
-            int_pin=int(e("PI_AGENT_TOUCH_INT", "23")),
+            int_pin=int(e("PI_AGENT_TOUCH_INT", "4" if e("PI_AGENT_SCREEN_PINS") == "header" else "23")),
             rst_pin=int(e("PI_AGENT_TOUCH_RST", "17")),
             width=width, height=height,
             flip_x=e("PI_AGENT_TOUCH_FLIP_X") == "1",
