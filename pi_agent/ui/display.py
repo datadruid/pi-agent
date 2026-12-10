@@ -54,11 +54,22 @@ class Display:
         status: Callable[[], list[tuple[str, str]]] | None = None,
         style: str = "classic",
         fps: float = DEFAULT_FPS,
+        layout: str = "landscape",
     ) -> None:
         if style not in ("classic", "entity"):
             raise ValueError(f"unknown screen style {style!r}: use entity or classic")
         self.panel = panel
         self.style = style
+        if layout not in ("landscape", "portrait"):
+            raise ValueError(f"unknown layout {layout!r}: use landscape or portrait")
+        if layout == "portrait" and style != "entity":
+            raise ValueError("the portrait touch layout needs the entity style")
+        self.layout = layout
+        if layout == "portrait":
+            from . import portrait as layout_mod
+        else:
+            layout_mod = ov
+        self.ov = layout_mod
         self.fps = max(1.0, fps)
         self._status = status or (lambda: [])
         self._state = UIState()
@@ -77,7 +88,8 @@ class Display:
         if style == "entity":
             from .entity import Entity
 
-            self.entity = Entity()
+            size = (320, 480) if layout == "portrait" else (320, 240)
+            self.entity = Entity(*size)
             self._sync_entity(self._state)
             self.entity.look = replace(self.entity.target)  # start settled, no ease-in
         loop = self._loop_entity if style == "entity" else self._loop
@@ -95,11 +107,11 @@ class Display:
 
     def _sync_entity(self, s: UIState) -> None:
         """Point the entity at the state and place that fit this UI state (lock held)."""
-        mood = ov.entity_state(s)
+        mood = self.ov.entity_state(s)
         if mood != self._mood:
             self._mood = mood
             self.entity.set_state(mood, after="idle" if mood == "completed" else None)
-        self.entity.move(**ov.entity_place(s))
+        self.entity.move(**self.ov.entity_place(s))
 
     @property
     def mood(self) -> str:
@@ -195,8 +207,28 @@ class Display:
             self._set(menu_sel=max(0, min(len(MENU_ITEMS) - 1, s.menu_sel + delta)))
         elif s.screen == "answer":
             self._answer_until = time.monotonic() + ANSWER_HOLD_S
-            top = (ov.answer_max_scroll if self.style == "entity" else answer_max_scroll)(s.answer)
+            if self.layout == "portrait":
+                top = self.ov.answer_max_scroll(s.answer, s.transcript)
+            else:
+                top = (ov.answer_max_scroll if self.style == "entity" else answer_max_scroll)(s.answer)
             self._set(answer_scroll=max(0, min(top, s.answer_scroll + delta * SCROLL_STEP)))
+
+    def set_level(self, brightness: float | None = None, volume: int | None = None) -> None:
+        """Touch sliders: brightness 0..1 (backlight, never fully off), volume 0..100 (display only)."""
+        changes: dict[str, Any] = {}
+        if brightness is not None:
+            changes["brightness"] = max(0.05, min(1.0, brightness))
+            if self.panel is not None and hasattr(self.panel, "brightness") and self.on:
+                self.panel.brightness(changes["brightness"])
+        if volume is not None:
+            changes["volume"] = max(0, min(100, int(volume)))
+        if changes:
+            self._set(**changes)
+
+    def hit(self, x: float, y: float) -> tuple | None:
+        """Touch layout: what a tap at (x, y) does on the current screen."""
+        hit = getattr(self.ov, "hit", None)
+        return hit(self._state, x, y) if hit else None
 
     def show_status(self) -> None:
         self._set(screen="status", status_rows=self._status())
@@ -216,7 +248,7 @@ class Display:
         if not self.on:
             self.on = True
             if self.panel is not None and hasattr(self.panel, "brightness"):
-                self.panel.brightness(1.0)
+                self.panel.brightness(self._state.brightness)
             if self._state.screen == "sleeping":
                 self.home()
 
@@ -267,8 +299,8 @@ class Display:
                 continue
             key = (repr(replace(s, levels=[], now=None)), time.strftime("%H:%M"))
             if key != layer_key:
-                layer, layer_key = ov.render_overlay(s), key
-            img = ov.compose(self.entity.render(), layer)
+                layer, layer_key = self.ov.render_overlay(s), key
+            img = self.ov.compose(self.entity.render(), layer)
             self.frames += 1
             if self.panel is not None:
                 try:
@@ -322,21 +354,28 @@ def build_display(kind: str, status: Callable[[], list[tuple[str, str]]] | None 
     if not kind or kind == "off":
         return None
     style = os.environ.get("PI_AGENT_SCREEN_STYLE", "entity") or "entity"
+    portrait = kind in ("st7796", "png-portrait") or kind.startswith("png-portrait:")
     fps = float(os.environ.get("PI_AGENT_SCREEN_FPS", DEFAULT_FPS) or DEFAULT_FPS)
     if kind.startswith("png:"):
         return Display(PngPanel(Path(kind[4:])), status, style=style, fps=fps)
-    if kind == "st7789":
-        from .st7789 import ST7789
+    if kind.startswith("png-portrait:"):
+        return Display(PngPanel(Path(kind.split(":", 1)[1])), status, style="entity", fps=fps, layout="portrait")
+    if kind in ("st7789", "st7796"):
+        from .st7789 import ST7789, ST7796
 
         e = os.environ.get
-        panel = ST7789(
-            rotation=int(e("PI_AGENT_SCREEN_ROTATION", "90")),
+        cls = ST7796 if portrait else ST7789
+        panel = cls(
+            rotation=int(e("PI_AGENT_SCREEN_ROTATION", "0" if portrait else "90")),
+            mirror=e("PI_AGENT_SCREEN_MIRROR") == "1",
             bgr=e("PI_AGENT_SCREEN_BGR") == "1",
             invert=e("PI_AGENT_SCREEN_INVERT") != "0",
             tuned=e("PI_AGENT_SCREEN_TUNED") != "0",
         )
+        if portrait:
+            return Display(panel, status, style="entity", fps=fps, layout="portrait")
         return Display(panel, status, style=style, fps=fps)
-    raise SystemExit(f"Unknown PI_AGENT_SCREEN {kind!r}: use off, st7789 or png:<file>")
+    raise SystemExit(f"Unknown PI_AGENT_SCREEN {kind!r}: use off, st7789, st7796 or png:<file>")
 
 
 def wifi_up(iface: str = "wlan0") -> bool:

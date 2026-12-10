@@ -49,6 +49,17 @@ def ask_safely(agent: Agent, text: str, display: Any = None) -> tuple[str, bool]
 
 def run_text(agent: Agent, display: Any = None) -> None:
     if display is not None:
+        def ask(text: str) -> None:
+            def run() -> None:
+                display.thinking(text)
+                reply, ok = ask_safely(agent, text, display)
+                display.answer(reply) if ok else display.error(reply)
+                print(f"\n[touch] {text}\n{reply}\n> ", end="", flush=True)
+
+            threading.Thread(target=run, daemon=True).start()
+
+        attach_touch(display, agent, {"cancel": False}, ask=ask)
+    if display is not None:
         try:
             from .hardware.buttons import Buttons
 
@@ -126,6 +137,84 @@ def attach_screen_keys(buttons: Any, display: Any, agent: Agent, talk: bool) -> 
     if not talk:
         buttons.on("centre", lambda: select(display, agent))
     return flags
+
+
+def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_pressed=None, talk_released=None,
+                 ask=None) -> Any:
+    """Touchscreen (PI_AGENT_TOUCH=gt911, portrait layout): hold to talk, tap, swipe."""
+    if getattr(display, "layout", "") != "portrait":
+        return None
+    from .hardware.touch import build_touch
+
+    haptics = agent.tools.devices.haptics
+    talking = {"now": False}
+
+    def hold_start(x: int, y: int) -> None:
+        if not display.on:
+            display.wake()
+            return
+        if display.screen in ("menu", "status", "approval") or talk_pressed is None:
+            return
+        talking["now"] = True
+        talk_pressed()
+
+    def hold_end() -> None:
+        if talking["now"]:
+            talking["now"] = False
+            threading.Thread(target=talk_released, daemon=True).start()
+
+    def tap(x: int, y: int) -> None:
+        if not display.on:
+            display.wake()
+            return
+        action = display.hit(x, y)
+        if not action:
+            return
+        name = action[0]
+        haptics.play(Pattern.TICK)
+        if name == "ask" and ask is not None:
+            ask(action[1])
+        elif name == "cancel":
+            flags["cancel"] = True
+            display.home()
+        elif name == "approve":
+            display.resolve_approval(action[1])
+        elif name == "reset":
+            agent.reset()
+            haptics.play(Pattern.CONFIRM)
+            display.home()
+        elif name == "status":
+            display.show_status()
+        elif name == "sleep":
+            display.home()
+            display.sleep()
+        elif name == "close":
+            display.toggle_menu() if display.screen == "status" else display.home()
+        elif name == "brightness":
+            display.set_level(brightness=action[1])
+        elif name == "volume":
+            percent = round(action[1] * 100)
+            agent.tools.run("set_volume", {"percent": percent})
+            display.set_level(volume=percent)
+
+    def swipe(direction: str, x: int, y: int) -> None:
+        if not display.on:
+            display.wake()
+            return
+        screen = display.screen
+        if screen in ("menu", "status"):
+            if direction == "up":
+                display.home()
+            return
+        if direction == "down" and (y < 60 or screen == "home"):
+            display.toggle_menu()
+        elif screen == "answer" and direction in ("up", "down"):
+            display.step(+1 if direction == "up" else -1)
+
+    touch = build_touch(320, 480, tap=tap, hold_start=hold_start, hold_end=hold_end, swipe=swipe)
+    if touch is not None:
+        log.info("touchscreen ready: hold to talk, swipe down for controls")
+    return touch
 
 
 def select(display: Any, agent: Agent) -> None:
@@ -250,25 +339,42 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
                 if display is not None:
                     display.home()
                 return
-            if display is not None:
-                display.thinking(text)
-            reply, ok = ask_safely(agent, text, display)
-            if flags["cancel"]:
-                return
-            devices.haptics.play(Pattern.DOUBLE if ok else Pattern.BUZZ)
-            log.info("reply: %r", reply)
-            if display is not None:
-                display.answer(reply, speaking=True) if ok else display.error(reply)
-            devices.audio.speak(reply)
-            if display is not None and ok:
-                display.done_speaking()
+            answer_turn(text)
         finally:
             busy.release()
+
+    def answer_turn(text: str) -> None:
+        if display is not None:
+            display.thinking(text)
+        reply, ok = ask_safely(agent, text, display)
+        if flags["cancel"]:
+            return
+        devices.haptics.play(Pattern.DOUBLE if ok else Pattern.BUZZ)
+        log.info("reply: %r", reply)
+        if display is not None:
+            display.answer(reply, speaking=True) if ok else display.error(reply)
+        devices.audio.speak(reply)
+        if display is not None and ok:
+            display.done_speaking()
+
+    def ask_typed(text: str) -> None:
+        """A suggestion tapped on the touchscreen: a turn without the mic."""
+        def run() -> None:
+            if not busy.acquire(blocking=False):
+                return
+            try:
+                flags["cancel"] = False
+                answer_turn(text)
+            finally:
+                busy.release()
+
+        threading.Thread(target=run, daemon=True).start()
 
     buttons.on_talk(pressed, released)
     if display is not None:
         display.level_source = lambda: devices.audio.level
         flags = attach_screen_keys(buttons, display, agent, talk=True)
+        attach_touch(display, agent, flags, talk_pressed=pressed, talk_released=released, ask=ask_typed)
     else:
         buttons.on("menu", lambda: (agent.reset(), devices.haptics.play(Pattern.CONFIRM)))
     log.info("ready: hold the centre button to talk")
@@ -295,7 +401,8 @@ def main() -> None:
 
     from .ui.display import build_display
 
-    display = build_display("st7789" if args.screen else cfg.screen, lambda: status_rows(cfg, agent))
+    kind = cfg.screen if args.screen and cfg.screen.startswith("st77") else ("st7789" if args.screen else cfg.screen)
+    display = build_display(kind, lambda: status_rows(cfg, agent))
 
     stop = threading.Event()
     threading.Thread(target=watch_battery, args=(cfg, agent, stop, display), daemon=True).start()

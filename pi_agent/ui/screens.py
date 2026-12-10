@@ -88,6 +88,8 @@ class UIState:
     status_rows: list[tuple[str, str]] = field(default_factory=list)
     now: float | None = None  # epoch seconds, for tests
     message: str = ""  # approval question or error text
+    brightness: float = 1.0  # touch layout's sliders
+    volume: int = 60
 
 
 def wrap(text: str, f: ImageFont.FreeTypeFont, width: int) -> list[str]:
