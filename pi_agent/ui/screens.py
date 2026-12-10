@@ -93,6 +93,7 @@ class UIState:
     music_title: str = ""  # now playing (ncspot), empty when nothing
     music_artist: str = ""
     music_playing: bool = False
+    music_on: bool = False  # music set up (PI_AGENT_MUSIC); hides the Music panel when off
     library: list[tuple[str, str]] | None = None  # (name, uri) playlists; None while loading
     bt_devices: list[tuple[str, str, str]] = field(default_factory=list)  # (name, mac, connected|paired|new)
     bt_note: str = ""  # Searching… / Connecting… / result

@@ -222,7 +222,9 @@ class Display:
         """Now playing, from ncspot. Doesn't wake or keep the screen awake."""
         if (title, artist, playing) != (self._state.music_title, self._state.music_artist,
                                         self._state.music_playing):
-            self._update(music_title=title, music_artist=artist, music_playing=playing)
+            self._update(music_title=title, music_artist=artist, music_playing=playing, music_on=True)
+        elif not self._state.music_on:
+            self._update(music_on=True)
 
     # -- keys -----------------------------------------------------------------
     def toggle_menu(self) -> None:

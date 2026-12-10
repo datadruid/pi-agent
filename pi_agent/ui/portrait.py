@@ -154,7 +154,7 @@ def _home(d, s):
     _status_bar(d, s, "")
     _text(d, (W / 2, 44), time.strftime("%H:%M", now), font(54, 600), FG, "ma")
     _text(d, (W / 2, 110), time.strftime("%A %-d %B", now), font(14), MUTED, "ma")
-    label = _music_label(s)
+    label = _music_label(s) if s.music_on else ""
     if label:
         f = font(13)
         label = _fit(label, f, W - 80)
@@ -240,6 +240,9 @@ def _menu(d, s):
         d.rounded_rectangle((SLIDER_X0, y + 34, xk, y + 40), radius=3, fill=ACCENT)
         d.ellipse((xk - 8, y + 29, xk + 8, y + 45), fill=FG)
     y = MUSIC_TOP
+    if not s.music_on:
+        _footer(d, "Swipe up to close")
+        return
     d.rounded_rectangle((16, y, W - 16, y + MUSIC_H), radius=14, fill=PANEL)
     _text(d, (30, y + 10), "Music", font(13, 600), MUTED)
     _text(d, (W - 30, y + 10), "Playlists ›", font(13, 600), ACCENT, "ra")
@@ -349,7 +352,7 @@ def compose(entity_frame: Image.Image, overlay: Image.Image) -> Image.Image:
 def hit(s: UIState, x: float, y: float) -> tuple | None:
     """What a tap at (x, y) does on this screen, as an action tuple, or None."""
     if s.screen == "home":
-        if s.music_title and NOW_Y - 10 <= y <= NOW_Y + 22:
+        if s.music_on and s.music_title and NOW_Y - 10 <= y <= NOW_Y + 22:
             return ("music", "toggle")
         return None
     if s.screen in ("listening", "thinking"):
@@ -370,6 +373,8 @@ def hit(s: UIState, x: float, y: float) -> tuple | None:
             if y0 <= y <= y0 + SLIDER_H:
                 v = (x - SLIDER_X0) / (SLIDER_X1 - SLIDER_X0)
                 return (key, round(max(0.0, min(1.0, v)), 2))
+        if not s.music_on:
+            return None
         if MUSIC_TOP <= y < MUSIC_TOP + 40 and x >= W / 2:
             return ("library",)
         if MUSIC_TOP + 44 <= y <= MUSIC_TOP + MUSIC_H:

@@ -113,10 +113,11 @@ def test_now_playing_on_the_touch_screen():
     from pi_agent.ui.screens import UIState
 
     s = UIState(screen="home", music_title="Hit Me Where It Hurts", music_artist="Caroline Polachek",
-                music_playing=True)
+                music_playing=True, music_on=True)
     portrait.render_overlay(s)
     assert portrait.hit(s, 160, portrait.NOW_Y + 5) == ("music", "toggle")
-    m = UIState(screen="menu", music_title="x", music_playing=False)
+    m = UIState(screen="menu", music_title="x", music_playing=False, music_on=True)
+    assert portrait.hit(UIState(screen="menu"), portrait.W / 2, portrait.MUSIC_BTN_Y) is None  # no music set up
     portrait.render_overlay(m)
     for kind, cx in portrait.MUSIC_BTNS:
         assert portrait.hit(m, cx, portrait.MUSIC_BTN_Y) == ("music", kind)
@@ -213,7 +214,7 @@ def test_playlists_screen_on_touch():
     from pi_agent.ui import portrait
     from pi_agent.ui.screens import UIState
 
-    m = UIState(screen="menu")
+    m = UIState(screen="menu", music_on=True)
     assert portrait.hit(m, 260, portrait.MUSIC_TOP + 15) == ("library",)
     lib = UIState(screen="library", library=[("Detectorists", "spotify:playlist:det"), ("Run", "spotify:playlist:r")])
     portrait.render_overlay(lib)
