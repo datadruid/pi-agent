@@ -26,6 +26,7 @@ class Audio:
         self, device: str = "default", piper_voice: str = "", mock: bool = False, mic_device: str = ""
     ) -> None:
         self.device = device
+        self.mic_missing = False  # the last recording found no microphone
         self.mic_device = mic_device or device  # e.g. a USB mic while the speaker is the I2S amp
         self.piper_voice = piper_voice
         self.mock = mock
@@ -39,9 +40,10 @@ class Audio:
     def start_recording(self) -> None:
         if self.mock:
             return
+        self.mic_missing = False
         self._rec = subprocess.Popen(
             ["arecord", "-q", "-D", self.mic_device, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
-            stdout=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         self._pcm = bytearray()
         self._reader = threading.Thread(target=self._read, args=(self._rec,), daemon=True)
@@ -60,8 +62,14 @@ class Audio:
     def stop_recording(self) -> bytes:
         if self.mock or self._rec is None:
             return b""
-        self._rec.terminate()
-        self._rec.wait()
+        rec = self._rec
+        failed_early = rec.poll() is not None and rec.returncode not in (0, None)
+        rec.terminate()
+        rec.wait()
+        if failed_early or (not self._pcm and rec.returncode not in (0, -15)):
+            err = (rec.stderr.read() if rec.stderr else b"").decode(errors="replace").strip()
+            log.warning("microphone %s failed: %s", self.mic_device, err[-200:])
+            self.mic_missing = True
         if self._reader is not None:
             self._reader.join(timeout=2)
         self._rec = self._reader = None
@@ -80,7 +88,9 @@ class Audio:
         try:
             if not self._synthesize(text, wav):
                 return
-            if bluetooth_sink_active():
+            if self.device == "pipewire" and shutil.which("pw-play"):
+                subprocess.run(["pw-play", wav], check=False)  # PipeWire's default output: Bluetooth or USB
+            elif bluetooth_sink_active():
                 log.info("speaking through Bluetooth")
                 subprocess.run(["pw-play", wav], check=False)
             else:

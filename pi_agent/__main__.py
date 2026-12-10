@@ -481,7 +481,10 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
             if not text:
                 devices.haptics.play(Pattern.BUZZ)
                 if display is not None:
-                    display.home()
+                    if devices.audio.mic_missing:
+                        display.error("No microphone found. Plug in the USB mic and try again.")
+                    else:
+                        display.home()
                 return
             answer_turn(text)
         finally:

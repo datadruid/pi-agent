@@ -278,3 +278,23 @@ def test_cloud_tts_request_and_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(audio.shutil, "which", lambda name: "/usr/bin/espeak-ng" if name == "espeak-ng" else None)
     monkeypatch.setattr(audio.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
     assert a._synthesize("hi", str(wav)) and calls[0][0] == "espeak-ng"
+
+
+def test_auto_profile_picks_zero_on_a_zero(tmp_path, monkeypatch):
+    import os
+
+    import pi_agent.config as c
+
+    monkeypatch.setattr(os, "environ", os.environ.copy())  # the loader writes to os.environ
+    for k in ("PI_AGENT_PROFILE", "PI_AGENT_AUDIO_DEVICE", "PI_AGENT_SCREEN_FPS", "PI_AGENT_VOSK_MODEL",
+              "PI_AGENT_BUTTONS", "PI_AGENT_SCREEN", "PI_AGENT_SCREEN_PINS", "PI_AGENT_TOUCH",
+              "PI_AGENT_MIC_DEVICE", "PI_AGENT_PROFILE_CHOSEN"):
+        monkeypatch.delenv(k, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("PI_AGENT_PROFILE=auto\nPI_AGENT_AUDIO_DEVICE=plughw:CARD=Headphones,DEV=0\n")
+    monkeypatch.setattr(c, "board_model", lambda: "Raspberry Pi Zero 2 W Rev 1.0")
+    cfg = c.Config.from_env(dotenv=env, user_env=None)
+    assert cfg.audio_device == "pipewire" and cfg.vosk_model == ""
+    assert os.environ["PI_AGENT_PROFILE_CHOSEN"] == "zero" and os.environ["PI_AGENT_BUTTONS"] == "off"
+    monkeypatch.setattr(c, "board_model", lambda: "Raspberry Pi 4 Model B Rev 1.4")
+    assert c.auto_profile() == "touch"

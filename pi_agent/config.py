@@ -23,6 +23,18 @@ def _load_dotenv(path: Path) -> None:
 PROFILES_DIR = Path(__file__).resolve().parent.parent / "profiles"
 
 
+def board_model() -> str:
+    try:
+        return Path("/proc/device-tree/model").read_text(errors="replace").strip("\x00 \n")
+    except OSError:
+        return ""
+
+
+def auto_profile() -> str:
+    """PI_AGENT_PROFILE=auto: the same card works on the Pi 4 bench and the Zero 2 W."""
+    return "zero" if "Zero 2" in board_model() else "touch"
+
+
 def _peek(path: Path | None, key: str) -> str:
     """One key's value from a .env file, without loading it."""
     if path is None or not path.is_file():
@@ -69,6 +81,9 @@ class Config:
         # A hardware profile (profiles/<name>.env, picked by PI_AGENT_PROFILE in the
         # environment or .env) loads first, so its screen/audio settings win over .env.
         profile = os.environ.get("PI_AGENT_PROFILE") or _peek(dotenv, "PI_AGENT_PROFILE")
+        if profile == "auto":
+            profile = auto_profile()
+            os.environ["PI_AGENT_PROFILE_CHOSEN"] = profile
         if profile:
             path = PROFILES_DIR / f"{profile}.env"
             if not path.is_file():

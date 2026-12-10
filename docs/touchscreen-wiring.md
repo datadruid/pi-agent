@@ -83,3 +83,15 @@ thinking, approvals and speech never count as idle, and long answers get extra
 reading time. A tap wakes the screen without doing anything else; holding
 wakes it and starts talking in one move, as does the talk key. Change the
 timings with PI_AGENT_DIM_S, PI_AGENT_SLEEP_S and PI_AGENT_OFF_S (0 skips a stage).
+
+## Moving the card to the Pi Zero 2 W
+
+`scripts/use-profile.sh zero` sets the Zero profile (profiles/zero.env): the same
+screen and touch, no buttons, sound to PipeWire's default output (Bluetooth or a
+USB headset adapter; the Zero has no headphone jack), the USB mic through an OTG
+adapter on the port labelled USB, 8 fps and no offline speech model to save memory.
+
+`scripts/use-profile.sh auto` picks `zero` on a Zero 2 W and `touch` on anything
+else when the agent starts, so the card can move between boards with no command.
+The script also prints the swap and Bluetooth commands the Zero needs.
+If the mic is missing, the screen now says so instead of silently hearing nothing.
