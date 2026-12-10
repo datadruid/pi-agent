@@ -1,4 +1,7 @@
-"""Minimal ST7789 driver over spidev, for 320x240 panels such as the Waveshare 2inch LCD Module and Pico-LCD-2.
+"""Minimal ST7789 / ST7796S driver over spidev.
+
+ST7789: 240x320 panels such as the Waveshare 2inch LCD Module and Pico-LCD-2.
+ST7796S: 320x480 panels such as the Waveshare 3.5inch RPi LCD (F) (use ST7796).
 
 No kernel overlay needed: only dtparam=spi=on. Pins are BCM numbers (see docs/screen-wiring.md).
 """
@@ -54,6 +57,8 @@ def to_rgb565(img: Image.Image, dither: bool = True) -> bytes:
 
 
 class ST7789:
+    NATIVE = (240, 320)  # panel width, height at rotation 0
+    MADCTL_FIX = 0x00  # bits this panel needs flipped for the right way round / colour order
     def __init__(
         self,
         *,
@@ -67,13 +72,15 @@ class ST7789:
         invert: bool = True,  # IPS panels need inversion on
         bgr: bool = False,
         tuned: bool = True,  # Waveshare's power and gamma settings (deep blacks)
+        mirror: bool = False,  # flip left-right, for panels wired the other way round
     ) -> None:
         import spidev
         from gpiozero import DigitalOutputDevice, PWMOutputDevice
 
         if rotation not in _MADCTL:
             raise ValueError("rotation must be 0, 90, 180 or 270")
-        self.width, self.height = (320, 240) if rotation in (90, 270) else (240, 320)
+        nw, nh = self.NATIVE
+        self.width, self.height = (nh, nw) if rotation in (90, 270) else (nw, nh)
         self._spi = spidev.SpiDev()
         self._spi.open(bus, device)
         self._spi.max_speed_hz = speed_hz
@@ -81,7 +88,7 @@ class ST7789:
         self._dc = DigitalOutputDevice(dc)
         self._rst = DigitalOutputDevice(rst, initial_value=True)
         self._bl = PWMOutputDevice(backlight, frequency=1000)
-        self._madctl = _MADCTL[rotation] | (_BGR if bgr else 0)
+        self._madctl = (_MADCTL[rotation] | (_BGR if bgr else 0)) ^ (0x40 if mirror else 0) ^ self.MADCTL_FIX
         self._invert = invert
         self._tuned = tuned
         self.reset()
@@ -151,3 +158,42 @@ class ST7789:
         self._spi.close()
         for dev in (self._dc, self._rst, self._bl):
             dev.close()
+
+
+class ST7796(ST7789):
+    """ST7796S, 320x480 (Waveshare 3.5inch RPi LCD (F)). Portrait at rotation 0."""
+
+    NATIVE = (320, 480)
+    # Waveshare 3.5inch (F): mirrored left-right and BGR out of the box (checked on the panel)
+    MADCTL_FIX = 0x40 | _BGR
+
+    def __init__(self, **kw) -> None:
+        kw.setdefault("rotation", 0)
+        kw.setdefault("speed_hz", 48_000_000)
+        super().__init__(**kw)
+
+    def init(self) -> None:
+        self._cmd(0x01)  # SWRESET
+        time.sleep(0.15)
+        self._cmd(0x11)  # SLPOUT
+        time.sleep(0.12)
+        self._cmd(0x36, self._madctl)
+        self._cmd(0x3A, 0x05)  # 16 bits per pixel
+        if self._tuned:
+            self._cmd(0xF0, 0xC3)  # unlock the extended command set
+            self._cmd(0xF0, 0x96)
+            self._cmd(0xB4, 0x01)  # 1-dot inversion
+            self._cmd(0xB7, 0xC6)
+            self._cmd(0xC0, 0x80, 0x45)  # power
+            self._cmd(0xC1, 0x13)
+            self._cmd(0xC2, 0xA7)
+            self._cmd(0xC5, 0x0A)  # VCOM
+            self._cmd(0xE8, 0x40, 0x8A, 0x00, 0x00, 0x29, 0x19, 0xA5, 0x33)
+            self._cmd(0xE0, 0xD0, 0x08, 0x0F, 0x06, 0x06, 0x33, 0x30, 0x33, 0x47, 0x17, 0x13, 0x13, 0x2B, 0x31)
+            self._cmd(0xE1, 0xD0, 0x0A, 0x11, 0x0B, 0x09, 0x07, 0x2F, 0x33, 0x47, 0x38, 0x15, 0x16, 0x2C, 0x32)
+            self._cmd(0xF0, 0x3C)  # lock it again
+            self._cmd(0xF0, 0x69)
+        self._cmd(0x21 if self._invert else 0x20)
+        self._cmd(0x13)  # NORON
+        self._cmd(0x29)  # DISPON
+        time.sleep(0.02)

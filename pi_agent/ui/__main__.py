@@ -85,12 +85,20 @@ ALL_STATES = [
 ]
 
 
-def still(s: UIState, settle_s: float = 2.0) -> Image.Image:
+def _layout(portrait: bool):
+    if portrait:
+        from . import portrait as ov
+    else:
+        from . import overlay as ov
+    return ov, ((320, 480) if portrait else (320, 240))
+
+
+def still(s: UIState, settle_s: float = 2.0, portrait: bool = False) -> Image.Image:
     """One entity-style frame of a UI state, after the entity has settled into it."""
-    from . import overlay as ov
     from .entity import Entity
 
-    e = Entity()
+    ov, size = _layout(portrait)
+    e = Entity(*size)
     e.set_state(ov.entity_state(s))
     e.move(**ov.entity_place(s))
     for _ in range(int(settle_s * 15)):
@@ -98,14 +106,14 @@ def still(s: UIState, settle_s: float = 2.0) -> Image.Image:
     return ov.compose(e.render(), ov.render_overlay(s))
 
 
-def simulate(script, fps: float = 12.5):
+def simulate(script, fps: float = 12.5, portrait: bool = False):
     """Play a scripted timeline through the entity + overlay; yields frames."""
     from dataclasses import replace
 
-    from . import overlay as ov
     from .entity import Entity
 
-    e = Entity()
+    ov, size = _layout(portrait)
+    e = Entity(*size)
     s = demo_state("home")
     s.now = None
     mood = ""
@@ -137,12 +145,14 @@ def save_gif(frames, path: Path, fps: float = 12.5) -> None:
                    optimize=True)
 
 
-def run_entity_demo(lcd) -> None:
+def run_entity_demo(lcd, portrait: bool = False, marks=None) -> None:
     """Loop the all-states timeline on the panel and print the frame rate."""
     fps_at, frames = time.monotonic(), 0
     while True:
-        for img in simulate(ALL_STATES, fps=15):
+        for img in simulate(ALL_STATES, fps=15, portrait=portrait):
             t0 = time.monotonic()
+            if marks is not None and marks.active():
+                marks.draw(img)
             lcd.show(img)
             frames += 1
             if time.monotonic() - fps_at > 10:
@@ -172,11 +182,21 @@ def main() -> None:
     mode.add_argument("--gif", type=Path, metavar="DIR")
     p.add_argument("--style", choices=["entity", "classic"],
                    default=os.environ.get("PI_AGENT_SCREEN_STYLE", "entity") or "entity")
-    p.add_argument("--rotation", type=int, default=int(os.environ.get("PI_AGENT_SCREEN_ROTATION", "90")))
+    p.add_argument("--panel", choices=["st7789", "st7796"],
+                   default="st7796" if os.environ.get("PI_AGENT_SCREEN") == "st7796" else "st7789",
+                   help="st7796 = the 3.5inch 320x480 touch panel (portrait layout)")
+    p.add_argument("--rotation", type=int, default=None)
+    p.add_argument("--mirror", action="store_true", default=os.environ.get("PI_AGENT_SCREEN_MIRROR") == "1")
+    p.add_argument("--header-pins", action="store_true",
+                   help="3.5inch (F) plugged onto the header: DC 22, RST 27, BL 18, touch INT 4")
+    p.add_argument("--touch-test", action="store_true", help="with --demo: print touch gestures")
     p.add_argument("--bgr", action="store_true", default=os.environ.get("PI_AGENT_SCREEN_BGR") == "1")
     p.add_argument("--theme", choices=["light", "dark"], help="screen colours (PI_AGENT_SCREEN_THEME)")
     p.add_argument("--no-invert", action="store_true", default=os.environ.get("PI_AGENT_SCREEN_INVERT") == "0")
     args = p.parse_args()
+    portrait = args.panel == "st7796"
+    if args.rotation is None:
+        args.rotation = int(os.environ.get("PI_AGENT_SCREEN_ROTATION", "0" if portrait else "90"))
     if args.theme:
         from .screens import set_theme
 
@@ -185,32 +205,55 @@ def main() -> None:
     if args.gif:
         args.gif.mkdir(parents=True, exist_ok=True)
         for name, script in (("interaction", INTERACTION), ("states", ALL_STATES)):
-            save_gif(simulate(script), args.gif / f"entity-{name}.gif")
+            suffix = "-portrait" if portrait else ""
+            save_gif(simulate(script, portrait=portrait), args.gif / f"entity-{name}{suffix}.gif")
         print(f"Saved entity previews to {args.gif}/")
         return
 
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)
         for screen in SCREENS:
-            if args.style == "entity":
+            if portrait:
+                img = still(demo_state(screen), portrait=True)
+            elif args.style == "entity":
                 img = still(demo_state(screen))
             else:
                 img = render(demo_state(screen))
             img.save(args.png / f"{screen}.png")
-        colour_bars(320, 240).save(args.png / "test-pattern.png")
+        colour_bars(*((320, 480) if portrait else (320, 240))).save(args.png / "test-pattern.png")
         print(f"Saved screens to {args.png}/")
         return
 
-    from .st7789 import ST7789
+    from .st7789 import ST7789, ST7796
 
-    lcd = ST7789(rotation=args.rotation, bgr=args.bgr, invert=not args.no_invert)
+    cls = ST7796 if portrait else ST7789
+    header = os.environ.get("PI_AGENT_SCREEN_PINS") == "header" or args.header_pins
+    if args.header_pins:
+        os.environ["PI_AGENT_SCREEN_PINS"] = "header"
+    pins = dict(dc=22, rst=27, backlight=18) if header else {}
+    lcd = cls(rotation=args.rotation, bgr=args.bgr, invert=not args.no_invert, mirror=args.mirror, **pins)
+    marks = None
+    if args.touch_test:
+        from ..hardware.touch import build_touch
+        from .touchmark import TouchMarks
+
+        marks = TouchMarks()
+        os.environ.setdefault("PI_AGENT_TOUCH", "gt911")
+        touch = build_touch(
+            lcd.width, lcd.height, point=marks.point,
+            tap=lambda x, y: print(f"tap {x},{y}"),
+            hold_start=lambda x, y: print(f"hold {x},{y}"),
+            hold_end=lambda: print("release"),
+            swipe=lambda d, x, y: print(f"swipe {d} from {x},{y}"),
+        )
+        print("Touch:", "ready, try tapping and swiping" if touch else "not found (check I2C wiring)")
     try:
         if args.test_pattern:
             lcd.show(colour_bars(lcd.width, lcd.height))
             print("Showing colour bars. Ctrl-C to clear the screen and quit.")
             threading.Event().wait()
-        elif args.style == "entity":
-            run_entity_demo(lcd)
+        elif args.style == "entity" or portrait:
+            run_entity_demo(lcd, portrait=portrait, marks=marks)
         else:
             run_demo(lcd)
     except KeyboardInterrupt:

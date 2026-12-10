@@ -216,3 +216,85 @@ def test_vosk_fallback_loads_only_when_needed_and_unloads():
     assert lazy.loaded and loads == ["/models/vosk"]
     time.sleep(0.2)
     assert not lazy.loaded
+
+
+def test_hardware_profile_wins_over_dotenv(tmp_path, monkeypatch):
+    import os
+
+    from pi_agent import config
+
+    for k in ("PI_AGENT_PROFILE", "PI_AGENT_SCREEN", "PI_AGENT_TOUCH", "PI_AGENT_AUDIO_DEVICE",
+              "PI_AGENT_SCREEN_PINS"):
+        monkeypatch.delenv(k, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("PI_AGENT_SCREEN=st7789\nPI_AGENT_PROFILE=touch\n")
+    cfg = config.Config.from_env(dotenv=env, user_env=None)
+    assert cfg.screen == "st7796" and os.environ["PI_AGENT_TOUCH"] == "gt911"
+    for k in ("PI_AGENT_PROFILE", "PI_AGENT_SCREEN", "PI_AGENT_TOUCH", "PI_AGENT_AUDIO_DEVICE",
+              "PI_AGENT_SCREEN_PINS"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_cloud_tts_request_and_fallback(tmp_path, monkeypatch):
+    import json as _json
+
+    from pi_agent.hardware import audio
+
+    sent = {}
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"\0\0" * 2400
+
+    def fake_urlopen(req, timeout):
+        sent["url"], sent["body"] = req.full_url, _json.loads(req.data)
+        sent["auth"] = req.headers["Authorization"]
+        return Resp()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    tts = audio.CloudTextToSpeech("k", "qwen/qwen-audio-3.1-tts-flash", voice="Luca_v3.1", response_format="pcm")
+    wav = tmp_path / "o.wav"
+    assert tts.synthesize("today it will be sunny and warm", str(wav))
+    assert sent["url"] == audio.OPENROUTER_TTS_URL and sent["auth"] == "Bearer k"
+    assert sent["body"] == {"model": "qwen/qwen-audio-3.1-tts-flash", "input": "today it will be sunny and warm",
+                            "response_format": "pcm", "voice": "Luca_v3.1"}
+    assert wav.read_bytes()[:4] == b"RIFF"
+
+    # a failing cloud voice falls back to the local one
+    a = audio.Audio(mock=False)
+
+    class Broken:
+        def synthesize(self, text, wav):
+            raise RuntimeError("offline")
+
+    a.cloud_tts = Broken()
+    calls = []
+    monkeypatch.setattr(audio.shutil, "which", lambda name: "/usr/bin/espeak-ng" if name == "espeak-ng" else None)
+    monkeypatch.setattr(audio.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    assert a._synthesize("hi", str(wav)) and calls[0][0] == "espeak-ng"
+
+
+def test_auto_profile_picks_zero_on_a_zero(tmp_path, monkeypatch):
+    import os
+
+    import pi_agent.config as c
+
+    monkeypatch.setattr(os, "environ", os.environ.copy())  # the loader writes to os.environ
+    for k in ("PI_AGENT_PROFILE", "PI_AGENT_AUDIO_DEVICE", "PI_AGENT_SCREEN_FPS", "PI_AGENT_VOSK_MODEL",
+              "PI_AGENT_BUTTONS", "PI_AGENT_SCREEN", "PI_AGENT_SCREEN_PINS", "PI_AGENT_TOUCH",
+              "PI_AGENT_MIC_DEVICE", "PI_AGENT_PROFILE_CHOSEN"):
+        monkeypatch.delenv(k, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("PI_AGENT_PROFILE=auto\nPI_AGENT_AUDIO_DEVICE=plughw:CARD=Headphones,DEV=0\n")
+    monkeypatch.setattr(c, "board_model", lambda: "Raspberry Pi Zero 2 W Rev 1.0")
+    cfg = c.Config.from_env(dotenv=env, user_env=None)
+    assert cfg.audio_device == "pipewire" and cfg.vosk_model == ""
+    assert os.environ["PI_AGENT_PROFILE_CHOSEN"] == "zero" and os.environ["PI_AGENT_BUTTONS"] == "off"
+    monkeypatch.setattr(c, "board_model", lambda: "Raspberry Pi 4 Model B Rev 1.4")
+    assert c.auto_profile() == "touch"

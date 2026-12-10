@@ -76,4 +76,4 @@ def test_sleep_and_wake_control_backlight():
 
 
 def test_unknown_tool_label():
-    assert tool_label("web_search", {}) == "Tool: web_search"
+    assert tool_label("frobnicate", {}) == "Tool: frobnicate"

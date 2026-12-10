@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from .audio import Audio
 from .battery import Battery, MockBattery
 from .haptics import Haptics, MockHaptics, Pattern
+from .music import Music
 
 
 @dataclass
@@ -16,6 +17,7 @@ class Devices:
     haptics: Haptics | MockHaptics
     battery: Battery | MockBattery
     audio: Audio
+    music: Music | None = None  # Spotify via ncspot, when PI_AGENT_MUSIC=ncspot
 
 
 def build_devices(kind: str, audio_device: str = "default", piper_voice: str = "", mic_device: str = "") -> Devices:

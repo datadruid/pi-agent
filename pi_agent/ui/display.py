@@ -29,13 +29,31 @@ ANSWER_HOLD_S = 45
 SCROLL_STEP = 44
 _TICK = {"listening": 0.1, "thinking": 0.33}
 DEFAULT_FPS = 15
-SLEEP_FPS = 6
-SLEEP_BACKLIGHT = 0.5  # entity style: the sleeping glow stays visible, dimmer
+SLEEP_FPS = 4
+SLEEP_BACKLIGHT = 0.3  # entity style: the sleeping glow stays visible, dimmer
+DIM_LEVEL = 0.35  # share of the chosen brightness while dimmed
+# Idle stages, seconds of nothing happening (PI_AGENT_DIM_S / _SLEEP_S / _OFF_S; 0 = never)
+DIM_S, SLEEP_S, OFF_S = 30.0, 90.0, 300.0
+BUSY_SCREENS = ("listening", "thinking", "approval")
+READ_S_PER_LINE = 1.5  # long answers keep the screen awake longer
 
 TOOL_LABELS = {
     "get_battery": "Checking the battery",
     "get_time": "Checking the time",
     "vibrate": "Buzzing",
+    "music": "Controlling the music",
+    "play_music": "Finding music",
+    # PicoClaw's tools (PI_AGENT_BRAIN=picoclaw)
+    "web_search": "Searching the web",
+    "web_fetch": "Reading a web page",
+    "cron": "Setting a reminder",
+    "exec": "Running a command",
+    "spawn": "Starting a helper",
+    "subagent": "Starting a helper",
+    "read_file": "Reading notes",
+    "write_file": "Saving a note",
+    "edit_file": "Updating a note",
+    "message": "Sending a message",
 }
 
 
@@ -54,11 +72,22 @@ class Display:
         status: Callable[[], list[tuple[str, str]]] | None = None,
         style: str = "classic",
         fps: float = DEFAULT_FPS,
+        layout: str = "landscape",
     ) -> None:
         if style not in ("classic", "entity"):
             raise ValueError(f"unknown screen style {style!r}: use entity or classic")
         self.panel = panel
         self.style = style
+        if layout not in ("landscape", "portrait"):
+            raise ValueError(f"unknown layout {layout!r}: use landscape or portrait")
+        if layout == "portrait" and style != "entity":
+            raise ValueError("the portrait touch layout needs the entity style")
+        self.layout = layout
+        if layout == "portrait":
+            from . import portrait as layout_mod
+        else:
+            layout_mod = ov
+        self.ov = layout_mod
         self.fps = max(1.0, fps)
         self._status = status or (lambda: [])
         self._state = UIState()
@@ -69,15 +98,33 @@ class Display:
         self._answer_until = 0.0
         self._started = time.monotonic()
         self._approval: dict[str, Any] | None = None
-        self.on = True
+        self.on = True  # False while sleeping or off
+        self.dimmed = False
+        self.off = False  # backlight off, drawing paused
+        self._idle_since = time.monotonic()
+        import os
+
+        def _secs(name: str, default: float) -> float:
+            try:
+                return float(os.environ.get(name, default))
+            except ValueError:
+                return default
+
+        self.dim_s = _secs("PI_AGENT_DIM_S", DIM_S)
+        self.sleep_s = _secs("PI_AGENT_SLEEP_S", SLEEP_S)
+        self.off_s = _secs("PI_AGENT_OFF_S", OFF_S)
         self.frames = 0
         self.level_source: Callable[[], float] | None = None  # live mic level 0..1
+        from .touchmark import TouchMarks
+
+        self.touch_marks = TouchMarks()  # finger feedback on the touchscreen
         self.entity = None
         self._mood = ""
         if style == "entity":
             from .entity import Entity
 
-            self.entity = Entity()
+            size = (320, 480) if layout == "portrait" else (320, 240)
+            self.entity = Entity(*size)
             self._sync_entity(self._state)
             self.entity.look = replace(self.entity.target)  # start settled, no ease-in
         loop = self._loop_entity if style == "entity" else self._loop
@@ -86,6 +133,11 @@ class Display:
 
     # -- state changes (called from the agent loop and key handlers) ----------
     def _set(self, **changes: Any) -> None:
+        self._idle_since = time.monotonic()
+        self._update(**changes)
+
+    def _update(self, **changes: Any) -> None:
+        """Change what's shown without counting as activity (battery, music)."""
         with self._cond:
             self._state = replace(self._state, **changes)
             self._dirty = True
@@ -95,11 +147,11 @@ class Display:
 
     def _sync_entity(self, s: UIState) -> None:
         """Point the entity at the state and place that fit this UI state (lock held)."""
-        mood = ov.entity_state(s)
+        mood = self.ov.entity_state(s)
         if mood != self._mood:
             self._mood = mood
             self.entity.set_state(mood, after="idle" if mood == "completed" else None)
-        self.entity.move(**ov.entity_place(s))
+        self.entity.move(**self.ov.entity_place(s))
 
     @property
     def mood(self) -> str:
@@ -173,11 +225,19 @@ class Display:
 
     def battery(self, percent: int, charging: bool = False) -> None:
         if (percent, charging) != (self._state.battery, self._state.charging):
-            self._set(battery=percent, charging=charging)
+            self._update(battery=percent, charging=charging)
 
     def wifi(self, up: bool) -> None:
         if up != self._state.wifi:
-            self._set(wifi=up)
+            self._update(wifi=up)
+
+    def music(self, title: str, artist: str = "", playing: bool = False) -> None:
+        """Now playing, from ncspot. Doesn't wake or keep the screen awake."""
+        if (title, artist, playing) != (self._state.music_title, self._state.music_artist,
+                                        self._state.music_playing):
+            self._update(music_title=title, music_artist=artist, music_playing=playing, music_on=True)
+        elif not self._state.music_on:
+            self._update(music_on=True)
 
     # -- keys -----------------------------------------------------------------
     def toggle_menu(self) -> None:
@@ -195,30 +255,112 @@ class Display:
             self._set(menu_sel=max(0, min(len(MENU_ITEMS) - 1, s.menu_sel + delta)))
         elif s.screen == "answer":
             self._answer_until = time.monotonic() + ANSWER_HOLD_S
-            top = (ov.answer_max_scroll if self.style == "entity" else answer_max_scroll)(s.answer)
+            if self.layout == "portrait":
+                top = self.ov.answer_max_scroll(s.answer, s.transcript)
+            else:
+                top = (ov.answer_max_scroll if self.style == "entity" else answer_max_scroll)(s.answer)
             self._set(answer_scroll=max(0, min(top, s.answer_scroll + delta * SCROLL_STEP)))
+
+    def set_level(self, brightness: float | None = None, volume: int | None = None) -> None:
+        """Touch sliders: brightness 0..1 (backlight, never fully off), volume 0..100 (display only)."""
+        changes: dict[str, Any] = {}
+        if brightness is not None:
+            changes["brightness"] = max(0.05, min(1.0, brightness))
+            if self.panel is not None and hasattr(self.panel, "brightness") and self.on:
+                self.panel.brightness(changes["brightness"])
+        if volume is not None:
+            changes["volume"] = max(0, min(100, int(volume)))
+        if changes:
+            self._set(**changes)
+
+    def hit(self, x: float, y: float) -> tuple | None:
+        """Touch layout: what a tap at (x, y) does on the current screen."""
+        hit = getattr(self.ov, "hit", None)
+        return hit(self._state, x, y) if hit else None
+
+    def show_library(self, items: list[tuple[str, str]] | None = None) -> None:
+        """Touch layout: the person's playlists to tap (None = still loading)."""
+        self._set(screen="library", library=items)
+
+    def show_bluetooth(self, devices: list[tuple[str, str, str]] | None = None, note: str | None = None) -> None:
+        """Touch layout: Bluetooth audio devices to tap (connect, pair or disconnect)."""
+        changes: dict[str, Any] = {"screen": "bluetooth"}
+        if devices is not None:
+            changes["bt_devices"] = devices
+        if note is not None:
+            changes["bt_note"] = note
+        self._set(**changes)
 
     def show_status(self) -> None:
         self._set(screen="status", status_rows=self._status())
 
+    def _backlight(self, level: float) -> None:
+        if self.panel is not None and hasattr(self.panel, "brightness"):
+            try:
+                self.panel.brightness(level)
+            except Exception:
+                log.exception("backlight change failed")
+
     def sleep(self) -> None:
-        """Until the next key press: entity style breathes a faint glow, classic turns the backlight off."""
+        """Until the next touch or key: entity style breathes a faint glow, classic turns the backlight off."""
         self.on = False
+        self.dimmed = False
         if self.style == "entity":
             self._set(screen="sleeping")
-            level = SLEEP_BACKLIGHT
+            self._backlight(SLEEP_BACKLIGHT * self._state.brightness)
         else:
-            level = 0
-        if self.panel is not None and hasattr(self.panel, "brightness"):
-            self.panel.brightness(level)
+            self._backlight(0)
+
+    def power_off(self) -> None:
+        """Deepest idle stage: backlight off and no drawing until woken."""
+        self.on = False
+        self.off = True
+        self.dimmed = False
+        self._backlight(0)
 
     def wake(self) -> None:
-        if not self.on:
+        """Back to full brightness; from sleep or off this also goes home."""
+        was_asleep = not self.on
+        self.activity()
+        if was_asleep:
             self.on = True
-            if self.panel is not None and hasattr(self.panel, "brightness"):
-                self.panel.brightness(1.0)
-            if self._state.screen == "sleeping":
-                self.home()
+            self.off = False
+            self._backlight(self._state.brightness)
+            if self._state.screen == "sleeping" or self.style == "entity":
+                if self._state.screen in ("sleeping", "home", "answer", "error"):
+                    self.home()
+            with self._cond:
+                self._cond.notify()
+
+    def activity(self) -> None:
+        """A touch or key press: restart the idle timer and undo dimming."""
+        self._idle_since = time.monotonic()
+        if self.dimmed and self.on:
+            self.dimmed = False
+            self._backlight(self._state.brightness)
+
+    def _idle_s(self, s: UIState) -> float:
+        """Seconds the screen has been idle; 0 while something is going on."""
+        if s.screen in BUSY_SCREENS or s.speaking:
+            self._idle_since = time.monotonic()
+            return 0.0
+        idle = time.monotonic() - self._idle_since
+        if s.screen == "answer":  # time to read a long answer
+            lines = len(s.answer) / 40
+            idle -= max(0.0, lines - 6) * READ_S_PER_LINE
+        return max(0.0, idle)
+
+    def _idle_step(self, s: UIState) -> None:
+        """Dim, sleep, then switch off as idle time passes."""
+        idle = self._idle_s(s)
+        if self.off_s and idle >= self.off_s and not self.off:
+            self.power_off()
+        elif self.sleep_s and idle >= self.sleep_s and self.on:
+            self.sleep()
+            self._idle_since = time.monotonic() - idle  # keep counting towards off
+        elif self.dim_s and idle >= self.dim_s and self.on and not self.dimmed:
+            self.dimmed = True
+            self._backlight(DIM_LEVEL * self._state.brightness)
 
     # -- drawing --------------------------------------------------------------
     def _loop(self) -> None:
@@ -265,10 +407,19 @@ class Display:
             if s.screen in ("answer", "error") and not s.speaking and t0 > self._answer_until:
                 self.home()
                 continue
+            self._idle_step(s)
+            if self.off:  # nothing to draw until something wakes us
+                with self._cond:
+                    if not self._stop:
+                        self._cond.wait(timeout=1.0)
+                last = time.monotonic()
+                continue
             key = (repr(replace(s, levels=[], now=None)), time.strftime("%H:%M"))
             if key != layer_key:
-                layer, layer_key = ov.render_overlay(s), key
-            img = ov.compose(self.entity.render(), layer)
+                layer, layer_key = self.ov.render_overlay(s), key
+            img = self.ov.compose(self.entity.render(), layer)
+            if self.touch_marks.active():
+                self.touch_marks.draw(img)
             self.frames += 1
             if self.panel is not None:
                 try:
@@ -322,21 +473,36 @@ def build_display(kind: str, status: Callable[[], list[tuple[str, str]]] | None 
     if not kind or kind == "off":
         return None
     style = os.environ.get("PI_AGENT_SCREEN_STYLE", "entity") or "entity"
+    portrait = kind in ("st7796", "png-portrait") or kind.startswith("png-portrait:")
     fps = float(os.environ.get("PI_AGENT_SCREEN_FPS", DEFAULT_FPS) or DEFAULT_FPS)
     if kind.startswith("png:"):
         return Display(PngPanel(Path(kind[4:])), status, style=style, fps=fps)
-    if kind == "st7789":
-        from .st7789 import ST7789
+    if kind.startswith("png-portrait:"):
+        return Display(PngPanel(Path(kind.split(":", 1)[1])), status, style="entity", fps=fps, layout="portrait")
+    if kind in ("st7789", "st7796"):
+        from .st7789 import ST7789, ST7796
 
         e = os.environ.get
-        panel = ST7789(
-            rotation=int(e("PI_AGENT_SCREEN_ROTATION", "90")),
+        cls = ST7796 if portrait else ST7789
+        # PI_AGENT_SCREEN_PINS=header: the 3.5inch (F) plugged straight onto the 40-pin header
+        header = e("PI_AGENT_SCREEN_PINS") == "header"
+        pins = dict(
+            dc=int(e("PI_AGENT_SCREEN_DC", "22" if header else "25")),
+            rst=int(e("PI_AGENT_SCREEN_RST", "27" if header else "24")),
+            backlight=int(e("PI_AGENT_SCREEN_BL", "18" if header else "12")),
+        )
+        panel = cls(
+            **pins,
+            rotation=int(e("PI_AGENT_SCREEN_ROTATION", "0" if portrait else "90")),
+            mirror=e("PI_AGENT_SCREEN_MIRROR") == "1",
             bgr=e("PI_AGENT_SCREEN_BGR") == "1",
             invert=e("PI_AGENT_SCREEN_INVERT") != "0",
             tuned=e("PI_AGENT_SCREEN_TUNED") != "0",
         )
+        if portrait:
+            return Display(panel, status, style="entity", fps=fps, layout="portrait")
         return Display(panel, status, style=style, fps=fps)
-    raise SystemExit(f"Unknown PI_AGENT_SCREEN {kind!r}: use off, st7789 or png:<file>")
+    raise SystemExit(f"Unknown PI_AGENT_SCREEN {kind!r}: use off, st7789, st7796 or png:<file>")
 
 
 def wifi_up(iface: str = "wlan0") -> bool:

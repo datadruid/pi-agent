@@ -1,0 +1,17 @@
+# Spotify player (ncspot) in the background; pi-agent controls it over its socket.
+# Installed per-user by scripts/install-ncspot.sh.
+[Unit]
+Description=ncspot Spotify player for pi-agent
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+# At boot ncspot can start before Wi-Fi and then sits without its socket: wait for DNS first.
+ExecStartPre=/bin/sh -c 'for i in $(seq 120); do getent hosts apresolve.spotify.com >/dev/null && exit 0; sleep 1; done; exit 1'
+TimeoutStartSec=150
+ExecStart=/usr/bin/python3 @DIR@/scripts/ncspot-pty.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

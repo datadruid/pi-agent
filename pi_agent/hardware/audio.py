@@ -26,10 +26,12 @@ class Audio:
         self, device: str = "default", piper_voice: str = "", mock: bool = False, mic_device: str = ""
     ) -> None:
         self.device = device
+        self.mic_missing = False  # the last recording found no microphone
         self.mic_device = mic_device or device  # e.g. a USB mic while the speaker is the I2S amp
         self.piper_voice = piper_voice
         self.mock = mock
         self._rec: subprocess.Popen | None = None
+        self.cloud_tts: "CloudTextToSpeech | None" = None  # set by the app; espeak/piper if it fails
         self._pcm = bytearray()
         self._reader: threading.Thread | None = None
         self.level = 0.0  # mic loudness 0..1 while recording, for the screen
@@ -38,9 +40,10 @@ class Audio:
     def start_recording(self) -> None:
         if self.mock:
             return
+        self.mic_missing = False
         self._rec = subprocess.Popen(
             ["arecord", "-q", "-D", self.mic_device, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
-            stdout=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         self._pcm = bytearray()
         self._reader = threading.Thread(target=self._read, args=(self._rec,), daemon=True)
@@ -59,8 +62,14 @@ class Audio:
     def stop_recording(self) -> bytes:
         if self.mock or self._rec is None:
             return b""
-        self._rec.terminate()
-        self._rec.wait()
+        rec = self._rec
+        failed_early = rec.poll() is not None and rec.returncode not in (0, None)
+        rec.terminate()
+        rec.wait()
+        if failed_early or (not self._pcm and rec.returncode not in (0, -15)):
+            err = (rec.stderr.read() if rec.stderr else b"").decode(errors="replace").strip()
+            log.warning("microphone %s failed: %s", self.mic_device, err[-200:])
+            self.mic_missing = True
         if self._reader is not None:
             self._reader.join(timeout=2)
         self._rec = self._reader = None
@@ -79,7 +88,9 @@ class Audio:
         try:
             if not self._synthesize(text, wav):
                 return
-            if bluetooth_sink_active():
+            if self.device == "pipewire" and shutil.which("pw-play"):
+                subprocess.run(["pw-play", wav], check=False)  # PipeWire's default output: Bluetooth or USB
+            elif bluetooth_sink_active():
                 log.info("speaking through Bluetooth")
                 subprocess.run(["pw-play", wav], check=False)
             else:
@@ -88,6 +99,12 @@ class Audio:
             os.unlink(wav)
 
     def _synthesize(self, text: str, wav: str) -> bool:
+        if self.cloud_tts is not None:
+            try:
+                if self.cloud_tts.synthesize(text, wav):
+                    return True
+            except Exception as exc:
+                log.warning("cloud text-to-speech failed (%s); using the local voice", exc)
         if self.piper_voice and shutil.which("piper"):
             subprocess.run(["piper", "--model", self.piper_voice, "--output_file", wav],
                            input=text.encode(), check=False)
@@ -97,6 +114,60 @@ class Audio:
             return True
         log.warning("no TTS engine installed (piper or espeak-ng)")
         return False
+
+
+OPENROUTER_TTS_URL = "https://openrouter.ai/api/v1/audio/speech"
+
+
+class CloudTextToSpeech:
+    """OpenRouter's speech endpoint (POST /api/v1/audio/speech): text in, audio out.
+
+    mp3 replies are decoded to WAV with mpg123 or ffmpeg; pcm replies are 16-bit mono."""
+
+    def __init__(self, api_key: str, model: str, voice: str = "", url: str = OPENROUTER_TTS_URL,
+                 response_format: str = "mp3", pcm_rate: int = 24000, timeout: float = 30) -> None:
+        self.api_key, self.model, self.voice, self.url = api_key, model, voice, url
+        self.response_format, self.pcm_rate, self.timeout = response_format, pcm_rate, timeout
+
+    def _request(self, text: str) -> bytes:
+        import urllib.error
+        import urllib.request
+
+        body = {"model": self.model, "input": text, "response_format": self.response_format}
+        if self.voice:
+            body["voice"] = self.voice
+        req = urllib.request.Request(
+            self.url, data=json.dumps(body).encode(), method="POST",
+            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as exc:
+            detail = exc.read()[:300].decode(errors="replace")
+            raise RuntimeError(f"HTTP {exc.code}: {detail}") from None
+
+    def synthesize(self, text: str, wav: str) -> bool:
+        audio = self._request(text)
+        if not audio:
+            return False
+        if self.response_format == "pcm":
+            with open(wav, "wb") as f:
+                f.write(pcm_to_wav(audio, self.pcm_rate))
+            return True
+        return decode_mp3(audio, wav)
+
+
+def decode_mp3(mp3: bytes, wav: str) -> bool:
+    """mp3 bytes -> WAV file, with whichever decoder the Pi has."""
+    if shutil.which("mpg123"):
+        cmd = ["mpg123", "-q", "-w", wav, "-"]
+    elif shutil.which("ffmpeg"):
+        cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", "pipe:0", wav]
+    else:
+        raise RuntimeError("no mp3 decoder: sudo apt install mpg123")
+    subprocess.run(cmd, input=mp3, check=True, timeout=30)
+    return True
 
 
 def mic_level(chunk: bytes) -> float:

@@ -12,6 +12,7 @@ import logging
 import signal
 import subprocess
 import threading
+import time
 from typing import Any
 
 import anthropic
@@ -45,9 +46,25 @@ def ask_safely(agent: Agent, text: str, display: Any = None) -> tuple[str, bool]
     except anthropic.APIStatusError as exc:
         log.error("API error %s: %s", exc.status_code, exc.message)
         return "Something went wrong talking to the server.", False
+    except TimeoutError:
+        return "That took too long. Try again.", False
+    except (RuntimeError, OSError) as exc:  # PicoClaw brain: no answer or not runnable
+        log.error("brain failed: %s", exc)
+        return "I couldn't get an answer just now.", False
 
 
 def run_text(agent: Agent, display: Any = None) -> None:
+    if display is not None:
+        def ask(text: str) -> None:
+            def run() -> None:
+                display.thinking(text)
+                reply, ok = ask_safely(agent, text, display)
+                display.answer(reply) if ok else display.error(reply)
+                print(f"\n[touch] {text}\n{reply}\n> ", end="", flush=True)
+
+            threading.Thread(target=run, daemon=True).start()
+
+        attach_touch(display, agent, {"cancel": False}, ask=ask)
     if display is not None:
         try:
             from .hardware.buttons import Buttons
@@ -90,7 +107,9 @@ def status_rows(cfg: Config, agent: Agent) -> list[tuple[str, str]]:
         battery += " (mock)"
     ssid = wifi_name() if wifi_up() else ""
     model = cfg.model.split("/")[-1].replace("claude-", "").replace("-", " ").title()
-    turns = sum(1 for m in agent.messages if m["role"] == "user" and isinstance(m["content"], str))
+    if cfg.brain == "picoclaw":
+        model = "PicoClaw"
+    turns = sum(1 for m in getattr(agent, "messages", []) if m["role"] == "user" and isinstance(m["content"], str))
     return [
         ("Battery", battery),
         ("Wi-Fi", ssid or ("Connected" if wifi_up() else "Offline")),
@@ -126,6 +145,223 @@ def attach_screen_keys(buttons: Any, display: Any, agent: Agent, talk: bool) -> 
     if not talk:
         buttons.on("centre", lambda: select(display, agent))
     return flags
+
+
+def music_tap(agent: Agent, display: Any, kind: str) -> None:
+    """Transport buttons on the touchscreen; runs off the touch thread."""
+    music = agent.tools.devices.music
+    if music is None:
+        return
+
+    def run() -> None:
+        try:
+            if kind == "toggle":
+                music.toggle()
+            else:
+                music.do(kind)
+            now = music.now()
+            display.music(now.title, now.artist, now.playing)
+        except Exception:
+            log.exception("music %s failed", kind)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+class BluetoothScreen:
+    """Controls > Bluetooth: keeps searching while open; a tap pairs, connects or disconnects."""
+
+    def __init__(self, display: Any) -> None:
+        from .hardware.bluetooth import Bluetooth
+
+        self.display = display
+        self.bt = Bluetooth()
+        self._scanning = threading.Lock()
+        self._busy = threading.Lock()
+
+    def _rows(self) -> list[tuple[str, str, str]]:
+        return [(d.name, d.mac, d.state) for d in self.bt.devices()]
+
+    def open(self) -> None:
+        if not self.bt.available():
+            self.display.show_bluetooth([], "Bluetooth isn't installed on this device")
+            return
+        self.display.show_bluetooth(None, "Searching…")
+        threading.Thread(target=self._scan_loop, daemon=True).start()
+
+    def _scan_loop(self) -> None:
+        if not self._scanning.acquire(blocking=False):
+            return
+        try:
+            if not self.bt.power_on():
+                self.display.show_bluetooth([], "Bluetooth is off or blocked")
+                return
+            self.display.show_bluetooth(self._rows(), None)
+            for _ in range(15):  # about two minutes, then stop to save power
+                if self.display.screen != "bluetooth":
+                    return
+                self.bt.scan(8)
+                if self.display.screen != "bluetooth":
+                    return
+                note = None if self._busy.locked() else "Tap a device to connect"
+                self.display.show_bluetooth(self._rows(), note)
+        except Exception:
+            log.exception("bluetooth scan failed")
+            self.display.show_bluetooth(None, "Bluetooth isn't responding")
+        finally:
+            self._scanning.release()
+
+    def tap(self, mac: str, state: str, name: str) -> None:
+        if not self._busy.acquire(blocking=False):
+            return
+
+        def run() -> None:
+            try:
+                if state == "connected":
+                    self.display.show_bluetooth(None, f"Disconnecting {name}…")
+                    note = self.bt.disconnect(mac)
+                else:
+                    self.display.show_bluetooth(None, f"{'Pairing with' if state == 'new' else 'Connecting to'} {name}…")
+                    note = self.bt.connect(mac)
+                if self.display.screen == "bluetooth":
+                    self.display.show_bluetooth(self._rows(), note)
+            except Exception:
+                log.exception("bluetooth %s failed", mac)
+                self.display.show_bluetooth(None, "That didn't work. Try again.")
+            finally:
+                self._busy.release()
+
+        threading.Thread(target=run, daemon=True).start()
+
+
+def show_library(agent: Agent, display: Any) -> None:
+    """Controls > Playlists: list the person's Spotify playlists to tap."""
+    music = agent.tools.devices.music
+    if music is None:
+        return
+    display.show_library(None)
+
+    def run() -> None:
+        try:
+            items = [(p.name, p.uri) for p in music.web.my_playlists()]
+        except Exception:
+            log.exception("loading playlists failed")
+            items = []
+        if display.screen == "library":
+            display.show_library(items)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def play_from_library(agent: Agent, display: Any, uri: str, name: str) -> None:
+    music = agent.tools.devices.music
+
+    def run() -> None:
+        try:
+            music.play_uri(uri, name)
+        except Exception:
+            log.exception("playing %s failed", name)
+            display.error("Couldn't start that playlist.")
+            return
+        time.sleep(1.5)
+        now = music.now()
+        display.music(now.title, now.artist, now.playing)
+
+    display.home()
+    threading.Thread(target=run, daemon=True).start()
+
+
+def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_pressed=None, talk_released=None,
+                 ask=None) -> Any:
+    """Touchscreen (PI_AGENT_TOUCH=gt911, portrait layout): hold to talk, tap, swipe."""
+    if getattr(display, "layout", "") != "portrait":
+        return None
+    from .hardware.touch import build_touch
+
+    haptics = agent.tools.devices.haptics
+    talking = {"now": False}
+    bt_screen = BluetoothScreen(display)
+
+    def hold_start(x: int, y: int) -> None:
+        if not display.on:
+            display.wake()  # and carry on: hold from sleep = wake and talk
+        if display.screen in ("menu", "status", "approval") or talk_pressed is None:
+            return
+        talking["now"] = True
+        talk_pressed()
+
+    def hold_end() -> None:
+        if talking["now"]:
+            talking["now"] = False
+            threading.Thread(target=talk_released, daemon=True).start()
+
+    def tap(x: int, y: int) -> None:
+        if not display.on:
+            display.wake()
+            return
+        action = display.hit(x, y)
+        if not action:
+            return
+        name = action[0]
+        haptics.play(Pattern.TICK)
+        if name == "ask" and ask is not None:
+            ask(action[1])
+        elif name == "cancel":
+            flags["cancel"] = True
+            display.home()
+        elif name == "approve":
+            display.resolve_approval(action[1])
+        elif name == "reset":
+            agent.reset()
+            haptics.play(Pattern.CONFIRM)
+            display.home()
+        elif name == "status":
+            display.show_status()
+        elif name == "sleep":
+            display.home()
+            display.sleep()
+        elif name == "close":
+            display.toggle_menu() if display.screen == "status" else display.home()
+        elif name == "brightness":
+            display.set_level(brightness=action[1])
+        elif name == "music":
+            music_tap(agent, display, action[1])
+        elif name == "library":
+            show_library(agent, display)
+        elif name == "bluetooth":
+            bt_screen.open()
+        elif name == "bt":
+            bt_screen.tap(*action[1:])
+        elif name == "play_uri":
+            play_from_library(agent, display, action[1], action[2])
+        elif name == "volume":
+            percent = round(action[1] * 100)
+            agent.tools.run("set_volume", {"percent": percent})
+            display.set_level(volume=percent)
+
+    def swipe(direction: str, x: int, y: int) -> None:
+        if not display.on:
+            display.wake()
+            return
+        screen = display.screen
+        if screen in ("menu", "status", "library", "bluetooth"):
+            if direction == "up":
+                display.home()
+            return
+        if direction == "down" and (y < 60 or screen == "home"):
+            display.toggle_menu()
+        elif screen == "answer" and direction in ("up", "down"):
+            display.step(+1 if direction == "up" else -1)
+
+    def point(p) -> None:
+        display.touch_marks.point(p)
+        if p is not None:
+            display.activity()
+
+    touch = build_touch(320, 480, point=point, slow=lambda: not display.on,
+                        tap=tap, hold_start=hold_start, hold_end=hold_end, swipe=swipe)
+    if touch is not None:
+        log.info("touchscreen ready: hold to talk, swipe down for controls")
+    return touch
 
 
 def select(display: Any, agent: Agent) -> None:
@@ -219,13 +455,17 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
     selecting = {"now": False}  # centre pressed on a menu: its release isn't a turn
 
     def pressed() -> None:
-        if display is not None and (display.screen in ("menu", "status", "approval") or not display.on):
+        if display is not None and not display.on:
+            display.wake()  # the talk key wakes the screen and starts listening in one press
+        if display is not None and display.screen in ("menu", "status", "approval"):
             selecting["now"] = True
             select(display, agent)
             return
         if busy.locked():
             return
         flags["cancel"] = False
+        if devices.music is not None:
+            devices.music.hold()  # quiet for the mic, back after the reply
         log.info("talk key down: recording")
         devices.haptics.play(Pattern.TICK)
         if display is not None:
@@ -248,27 +488,53 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
             if not text:
                 devices.haptics.play(Pattern.BUZZ)
                 if display is not None:
-                    display.home()
+                    if devices.audio.mic_missing:
+                        display.error("No microphone found. Plug in the USB mic and try again.")
+                    else:
+                        display.home()
                 return
-            if display is not None:
-                display.thinking(text)
-            reply, ok = ask_safely(agent, text, display)
-            if flags["cancel"]:
-                return
-            devices.haptics.play(Pattern.DOUBLE if ok else Pattern.BUZZ)
-            log.info("reply: %r", reply)
-            if display is not None:
-                display.answer(reply, speaking=True) if ok else display.error(reply)
-            devices.audio.speak(reply)
-            if display is not None and ok:
-                display.done_speaking()
+            answer_turn(text)
         finally:
+            if devices.music is not None:
+                devices.music.release()
             busy.release()
+
+    def answer_turn(text: str) -> None:
+        if display is not None:
+            display.thinking(text)
+        reply, ok = ask_safely(agent, text, display)
+        if flags["cancel"]:
+            return
+        devices.haptics.play(Pattern.DOUBLE if ok else Pattern.BUZZ)
+        log.info("reply: %r", reply)
+        if display is not None:
+            display.answer(reply, speaking=True) if ok else display.error(reply)
+        devices.audio.speak(reply)
+        if display is not None and ok:
+            display.done_speaking()
+
+    def ask_typed(text: str) -> None:
+        """A suggestion tapped on the touchscreen: a turn without the mic."""
+        def run() -> None:
+            if not busy.acquire(blocking=False):
+                return
+            try:
+                flags["cancel"] = False
+                if devices.music is not None:
+                    devices.music.hold()
+                answer_turn(text)
+            finally:
+                if devices.music is not None:
+                    devices.music.release()
+                busy.release()
+
+        threading.Thread(target=run, daemon=True).start()
 
     buttons.on_talk(pressed, released)
     if display is not None:
         display.level_source = lambda: devices.audio.level
         flags = attach_screen_keys(buttons, display, agent, talk=True)
+        attach_touch(display, agent, flags, talk_pressed=pressed, talk_released=released, ask=ask_typed)
     else:
         buttons.on("menu", lambda: (agent.reset(), devices.haptics.play(Pattern.CONFIRM)))
     log.info("ready: hold the centre button to talk")
@@ -286,16 +552,43 @@ def main() -> None:
 
     cfg = Config.from_env()
     devices = build_devices(cfg.hardware, cfg.audio_device, cfg.piper_voice, cfg.mic_device)
-    agent = Agent(
-        DeviceTools(devices), model=cfg.model, effort=cfg.effort, idle_reset_s=cfg.idle_reset_s,
-        provider=cfg.provider, api_key=cfg.openrouter_api_key,
-        openrouter_provider=cfg.openrouter_provider,
-    )
-    log.info("provider %s, model %s", cfg.provider, cfg.model)
+    if cfg.brain == "picoclaw":
+        from .picoclaw import PicoClawBrain
+
+        agent = PicoClawBrain(DeviceTools(devices))
+        if not agent.available():
+            raise SystemExit(f"PI_AGENT_BRAIN=picoclaw but {agent.binary} isn't there")
+        agent.prepare_workspace()
+        log.info("brain: PicoClaw (%s), session %s", agent.binary, agent.session)
+    else:
+        agent = Agent(
+            DeviceTools(devices), model=cfg.model, effort=cfg.effort, idle_reset_s=cfg.idle_reset_s,
+            provider=cfg.provider, api_key=cfg.openrouter_api_key,
+            openrouter_provider=cfg.openrouter_provider,
+        )
+        log.info("provider %s, model %s", cfg.provider, cfg.model)
+    if cfg.music == "ncspot":
+        from .hardware.music import Music, Ncspot
+
+        devices.music = Music(Ncspot(cfg.ncspot_socket or None))
+        log.info("music: ncspot at %s%s", devices.music.player.path,
+                 "" if devices.music.available() else " (not running yet)")
+    if cfg.tts == "openrouter" and cfg.openrouter_api_key:
+        from .hardware.audio import CloudTextToSpeech
+
+        devices.audio.cloud_tts = CloudTextToSpeech(
+            cfg.openrouter_api_key, cfg.tts_model, voice=cfg.tts_voice, response_format=cfg.tts_format)
+        log.info("voice: %s (%s) via OpenRouter, espeak fallback", cfg.tts_model, cfg.tts_voice)
 
     from .ui.display import build_display
 
-    display = build_display("st7789" if args.screen else cfg.screen, lambda: status_rows(cfg, agent))
+    kind = cfg.screen if args.screen and cfg.screen.startswith("st77") else ("st7789" if args.screen else cfg.screen)
+    display = build_display(kind, lambda: status_rows(cfg, agent))
+
+    if devices.music is not None and display is not None:
+        from .hardware.music import watch
+
+        watch(devices.music, display.music)
 
     stop = threading.Event()
     threading.Thread(target=watch_battery, args=(cfg, agent, stop, display), daemon=True).start()
