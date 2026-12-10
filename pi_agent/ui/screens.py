@@ -90,6 +90,9 @@ class UIState:
     message: str = ""  # approval question or error text
     brightness: float = 1.0  # touch layout's sliders
     volume: int = 60
+    music_title: str = ""  # now playing (ncspot), empty when nothing
+    music_artist: str = ""
+    music_playing: bool = False
 
 
 def wrap(text: str, f: ImageFont.FreeTypeFont, width: int) -> list[str]:

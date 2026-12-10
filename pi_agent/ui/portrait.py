@@ -36,6 +36,11 @@ TILE_TOP, TILE_H, TILE_GAP = 34, 70, 8
 SLIDERS = [("Brightness", "brightness"), ("Volume", "volume")]
 SLIDER_TOP, SLIDER_H = TILE_TOP + 2 * (TILE_H + TILE_GAP) + 8, 54
 SLIDER_X0, SLIDER_X1 = 30, W - 30
+MUSIC_TOP = SLIDER_TOP + 2 * (SLIDER_H + 8)  # now playing + transport buttons
+MUSIC_H = 104
+MUSIC_BTNS = [("previous", W / 2 - 70), ("toggle", W / 2), ("next", W / 2 + 70)]
+MUSIC_BTN_Y, MUSIC_BTN_R = MUSIC_TOP + 70, 20
+NOW_Y = 140  # home screen's now-playing line
 
 # Approval buttons
 APPROVE_Y0, APPROVE_Y1 = 410, 450
@@ -124,11 +129,54 @@ def answer_max_scroll(text: str, transcript: str = "") -> int:
 
 
 # -- screens ------------------------------------------------------------------
+def _music_label(s: UIState) -> str:
+    if not s.music_title:
+        return ""
+    return f"{s.music_title} · {s.music_artist}" if s.music_artist else s.music_title
+
+
+def _fit(text: str, f, width: float) -> str:
+    if f.getlength(text) <= width:
+        return text
+    while text and f.getlength(text + "…") > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def _transport(d, kind: str, cx: float, cy: float, playing: bool, fill=FG) -> None:
+    """Simple drawn icons (the bundled font has no media glyphs)."""
+    if kind == "toggle":
+        d.ellipse((cx - MUSIC_BTN_R, cy - MUSIC_BTN_R, cx + MUSIC_BTN_R, cy + MUSIC_BTN_R), fill=ACCENT)
+        if playing:
+            d.rectangle((cx - 7, cy - 8, cx - 3, cy + 8), fill=ON_ACCENT)
+            d.rectangle((cx + 3, cy - 8, cx + 7, cy + 8), fill=ON_ACCENT)
+        else:
+            d.polygon([(cx - 5, cy - 9), (cx - 5, cy + 9), (cx + 9, cy)], fill=ON_ACCENT)
+        return
+    sgn = 1 if kind == "next" else -1
+    for off in (-6, 3):
+        x = cx + sgn * off
+        d.polygon([(x - sgn * 5, cy - 7), (x - sgn * 5, cy + 7), (x + sgn * 5, cy)], fill=fill)
+    d.rectangle((cx + sgn * 8 - 1, cy - 7, cx + sgn * 8 + 1, cy + 7), fill=fill)
+
+
 def _home(d, s):
     now = time.localtime(s.now if s.now is not None else time.time())
     _status_bar(d, s, "")
     _text(d, (W / 2, 44), time.strftime("%H:%M", now), font(54, 600), FG, "ma")
     _text(d, (W / 2, 110), time.strftime("%A %-d %B", now), font(14), MUTED, "ma")
+    label = _music_label(s)
+    if label:
+        f = font(13)
+        label = _fit(label, f, W - 80)
+        w = f.getlength(label)
+        x0 = (W - w) / 2 + 9
+        if s.music_playing:  # small bars = playing, a triangle = paused
+            for i, h in enumerate((6, 10, 7)):
+                d.rectangle((x0 - 18 + i * 4, NOW_Y + 6 - h / 2, x0 - 16 + i * 4, NOW_Y + 6 + h / 2), fill=ACCENT)
+        else:
+            d.polygon([(x0 - 17, NOW_Y + 1), (x0 - 17, NOW_Y + 11), (x0 - 9, NOW_Y + 6)], fill=MUTED)
+        _text(d, (x0, NOW_Y + 6), label, f, FG if s.music_playing else MUTED, "lm")
     f = font(14)
     for x0, y0, x1, y1, text in _chips():
         d.rounded_rectangle((x0, y0, x1, y1), radius=15, fill=CHIP)
@@ -206,6 +254,13 @@ def _menu(d, s):
         d.rounded_rectangle((SLIDER_X0, y + 34, SLIDER_X1, y + 40), radius=3, fill=(255, 255, 255, 40))
         d.rounded_rectangle((SLIDER_X0, y + 34, xk, y + 40), radius=3, fill=ACCENT)
         d.ellipse((xk - 8, y + 29, xk + 8, y + 45), fill=FG)
+    y = MUSIC_TOP
+    d.rounded_rectangle((16, y, W - 16, y + MUSIC_H), radius=14, fill=PANEL)
+    _text(d, (30, y + 10), "Music", font(13, 600), MUTED)
+    label = _fit(_music_label(s) or "Nothing playing", font(14), W - 60)
+    _text(d, (30, y + 30), label, font(14), FG if s.music_title else MUTED)
+    for kind, cx in MUSIC_BTNS:
+        _transport(d, kind, cx, MUSIC_BTN_Y, s.music_playing)
     _footer(d, "Swipe up to close")
 
 
@@ -270,6 +325,8 @@ def hit(s: UIState, x: float, y: float) -> tuple | None:
         for x0, y0, x1, y1, text in _chips():
             if x0 - 6 <= x <= x1 + 6 and y0 - 4 <= y <= y1 + 4:
                 return ("ask", text)
+        if s.music_title and NOW_Y - 10 <= y <= NOW_Y + 22:
+            return ("music", "toggle")
         return None
     if s.screen in ("listening", "thinking"):
         return ("cancel",)
@@ -289,6 +346,10 @@ def hit(s: UIState, x: float, y: float) -> tuple | None:
             if y0 <= y <= y0 + SLIDER_H:
                 v = (x - SLIDER_X0) / (SLIDER_X1 - SLIDER_X0)
                 return (key, round(max(0.0, min(1.0, v)), 2))
+        if MUSIC_TOP + 44 <= y <= MUSIC_TOP + MUSIC_H:
+            for kind, cx in MUSIC_BTNS:
+                if abs(x - cx) <= 32:
+                    return ("music", kind)
         return None
     if s.screen == "status":
         return ("close",)

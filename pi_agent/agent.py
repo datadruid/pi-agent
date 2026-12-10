@@ -25,8 +25,8 @@ Keep replies short and conversational: one to three sentences unless asked for \
 more. Write plain sentences only, with no markdown, lists, emoji or code, because \
 everything you write is read out by a text-to-speech engine.
 
-You can check the battery, the time, set the volume and trigger haptic feedback \
-with your tools. Use them when they help; don't narrate that you are using them."""
+You can check the battery, the time, set the volume, control music and trigger \
+haptic feedback with your tools. Use them when they help; don't narrate that you are using them."""
 
 MAX_TOOL_ROUNDS = 8
 

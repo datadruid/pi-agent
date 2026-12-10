@@ -1,0 +1,136 @@
+import json
+import socket
+import threading
+import time
+
+from pi_agent.hardware import build_devices
+from pi_agent.hardware.music import Music, Ncspot, NowPlaying
+from pi_agent.tools import DeviceTools
+
+
+class FakeNcspot:
+    """A Unix socket that behaves like ncspot's IPC: status on connect, status after each change."""
+
+    def __init__(self, path):
+        self.path = path
+        self.playing = True
+        self.track = 0
+        self.log = []
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(str(path))
+        self.srv.listen(4)
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def status(self):
+        mode = {"Playing": {"secs_since_epoch": 1}} if self.playing else {"Paused": {"secs": 3}}
+        return json.dumps({"mode": mode, "playable": {
+            "title": f"Song {self.track}", "artists": ["Caroline Polachek"], "album": "Pang"}})
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            with conn:
+                f = conn.makefile("rwb")
+                f.write(self.status().encode() + b"\n")
+                f.flush()
+                line = f.readline().decode().strip()
+                if not line:
+                    continue
+                self.log.append(line)
+                if line == "playpause":
+                    self.playing = not self.playing
+                elif line == "next":
+                    self.track += 1
+                    self.playing = True
+                elif line.startswith("vol"):
+                    continue  # volume changes push no status
+                f.write(self.status().encode() + b"\n")
+                f.flush()
+
+    def close(self):
+        self.srv.close()
+
+
+def test_parse_status():
+    n = NowPlaying.parse('{"mode":{"Paused":{"secs":25}},"playable":{"title":"Hit Me","artists":["A","B"],"album":"X"}}')
+    assert n.state == "paused" and not n.playing and n.artist == "A, B"
+    assert NowPlaying.parse('{"mode":"Stopped","playable":null}').describe() == "Nothing is playing."
+
+
+def test_music_actions_and_hold(tmp_path):
+    fake = FakeNcspot(tmp_path / "ncspot.sock")
+    try:
+        music = Music(Ncspot(tmp_path / "ncspot.sock"))
+        assert "Song 0 by Caroline Polachek" in music.do("now_playing")
+        assert music.do("pause") == "Paused." and not fake.playing
+        assert "Song 0" in music.do("play") and fake.playing
+        assert "Song 1" in music.do("next")
+        music.do("quieter")
+        assert fake.log[-1] == "voldown 10"
+
+        # a turn: music pauses for the mic and the reply, then carries on
+        music.hold()
+        assert not fake.playing
+        music.release()
+        assert fake.playing
+
+        # "next song" asked mid-turn waits until the reply is over
+        music.hold()
+        music.do("next")
+        assert not fake.playing and fake.track == 1
+        music.release()
+        assert fake.playing and fake.track == 2
+
+        # "pause the music" mid-turn keeps it paused afterwards
+        music.hold()
+        music.do("pause")
+        music.release()
+        assert not fake.playing
+
+        # nothing playing at the start: nothing starts afterwards
+        music.hold()
+        music.release()
+        assert not fake.playing
+    finally:
+        fake.close()
+
+
+def test_music_tool_only_when_enabled(tmp_path):
+    devices = build_devices("mock")
+    assert "music" not in [d["name"] for d in DeviceTools(devices).definitions]
+    devices.music = Music(Ncspot(tmp_path / "missing.sock"))
+    tools = DeviceTools(devices)
+    assert "music" in [d["name"] for d in tools.definitions]
+    out, err = tools.run("music", {"action": "next"})
+    assert not err and "isn't running" in out
+
+
+def test_now_playing_on_the_touch_screen():
+    from pi_agent.ui import portrait
+    from pi_agent.ui.screens import UIState
+
+    s = UIState(screen="home", music_title="Hit Me Where It Hurts", music_artist="Caroline Polachek",
+                music_playing=True)
+    portrait.render_overlay(s)
+    assert portrait.hit(s, 160, portrait.NOW_Y + 5) == ("music", "toggle")
+    m = UIState(screen="menu", music_title="x", music_playing=False)
+    portrait.render_overlay(m)
+    for kind, cx in portrait.MUSIC_BTNS:
+        assert portrait.hit(m, cx, portrait.MUSIC_BTN_Y) == ("music", kind)
+
+
+def test_music_updates_dont_keep_the_screen_awake():
+    from pi_agent.ui.display import Display
+
+    d = Display(None, style="entity", fps=30, layout="portrait")
+    try:
+        before = d._idle_since
+        time.sleep(0.05)
+        d.music("Song", "Artist", True)
+        d.battery(50)
+        assert d._idle_since == before and d.state.music_title == "Song"
+    finally:
+        d.close()

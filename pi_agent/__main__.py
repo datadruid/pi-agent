@@ -139,6 +139,26 @@ def attach_screen_keys(buttons: Any, display: Any, agent: Agent, talk: bool) -> 
     return flags
 
 
+def music_tap(agent: Agent, display: Any, kind: str) -> None:
+    """Transport buttons on the touchscreen; runs off the touch thread."""
+    music = agent.tools.devices.music
+    if music is None:
+        return
+
+    def run() -> None:
+        try:
+            if kind == "toggle":
+                music.toggle()
+            else:
+                music.do(kind)
+            now = music.now()
+            display.music(now.title, now.artist, now.playing)
+        except Exception:
+            log.exception("music %s failed", kind)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_pressed=None, talk_released=None,
                  ask=None) -> Any:
     """Touchscreen (PI_AGENT_TOUCH=gt911, portrait layout): hold to talk, tap, swipe."""
@@ -191,6 +211,8 @@ def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_presse
             display.toggle_menu() if display.screen == "status" else display.home()
         elif name == "brightness":
             display.set_level(brightness=action[1])
+        elif name == "music":
+            music_tap(agent, display, action[1])
         elif name == "volume":
             percent = round(action[1] * 100)
             agent.tools.run("set_volume", {"percent": percent})
@@ -322,6 +344,8 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
         if busy.locked():
             return
         flags["cancel"] = False
+        if devices.music is not None:
+            devices.music.hold()  # quiet for the mic, back after the reply
         log.info("talk key down: recording")
         devices.haptics.play(Pattern.TICK)
         if display is not None:
@@ -348,6 +372,8 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
                 return
             answer_turn(text)
         finally:
+            if devices.music is not None:
+                devices.music.release()
             busy.release()
 
     def answer_turn(text: str) -> None:
@@ -371,8 +397,12 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
                 return
             try:
                 flags["cancel"] = False
+                if devices.music is not None:
+                    devices.music.hold()
                 answer_turn(text)
             finally:
+                if devices.music is not None:
+                    devices.music.release()
                 busy.release()
 
         threading.Thread(target=run, daemon=True).start()
@@ -405,6 +435,12 @@ def main() -> None:
         openrouter_provider=cfg.openrouter_provider,
     )
     log.info("provider %s, model %s", cfg.provider, cfg.model)
+    if cfg.music == "ncspot":
+        from .hardware.music import Music, Ncspot
+
+        devices.music = Music(Ncspot(cfg.ncspot_socket or None))
+        log.info("music: ncspot at %s%s", devices.music.player.path,
+                 "" if devices.music.available() else " (not running yet)")
     if cfg.tts == "openrouter" and cfg.openrouter_api_key:
         from .hardware.audio import CloudTextToSpeech
 
@@ -416,6 +452,11 @@ def main() -> None:
 
     kind = cfg.screen if args.screen and cfg.screen.startswith("st77") else ("st7789" if args.screen else cfg.screen)
     display = build_display(kind, lambda: status_rows(cfg, agent))
+
+    if devices.music is not None and display is not None:
+        from .hardware.music import watch
+
+        watch(devices.music, display.music)
 
     stop = threading.Event()
     threading.Thread(target=watch_battery, args=(cfg, agent, stop, display), daemon=True).start()

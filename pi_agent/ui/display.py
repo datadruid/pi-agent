@@ -121,6 +121,10 @@ class Display:
     # -- state changes (called from the agent loop and key handlers) ----------
     def _set(self, **changes: Any) -> None:
         self._idle_since = time.monotonic()
+        self._update(**changes)
+
+    def _update(self, **changes: Any) -> None:
+        """Change what's shown without counting as activity (battery, music)."""
         with self._cond:
             self._state = replace(self._state, **changes)
             self._dirty = True
@@ -208,11 +212,17 @@ class Display:
 
     def battery(self, percent: int, charging: bool = False) -> None:
         if (percent, charging) != (self._state.battery, self._state.charging):
-            self._set(battery=percent, charging=charging)
+            self._update(battery=percent, charging=charging)
 
     def wifi(self, up: bool) -> None:
         if up != self._state.wifi:
-            self._set(wifi=up)
+            self._update(wifi=up)
+
+    def music(self, title: str, artist: str = "", playing: bool = False) -> None:
+        """Now playing, from ncspot. Doesn't wake or keep the screen awake."""
+        if (title, artist, playing) != (self._state.music_title, self._state.music_artist,
+                                        self._state.music_playing):
+            self._update(music_title=title, music_artist=artist, music_playing=playing)
 
     # -- keys -----------------------------------------------------------------
     def toggle_menu(self) -> None:

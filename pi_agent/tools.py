@@ -24,11 +24,27 @@ class DeviceTools:
             "vibrate": self._vibrate,
             "get_time": self._get_time,
             "set_volume": self._set_volume,
+            "music": self._music,
         }
 
     # Keep this list in a fixed order so the prompt cache prefix stays stable.
     @property
     def definitions(self) -> list[dict[str, Any]]:
+        defs = self._base_definitions()
+        if self.devices.music is not None:
+            defs.append({
+                "name": "music",
+                "description": "Control Spotify music on this device: what's playing, play or resume, pause, "
+                               "skip to the next or previous track, louder or quieter music, toggle shuffle. "
+                               "Music pauses by itself while the person talks and while you speak.",
+                "input_schema": _schema(
+                    {"action": {"type": "string", "enum": list(self.devices.music.ACTIONS)}}, ["action"]
+                ),
+                "strict": True,
+            })
+        return defs
+
+    def _base_definitions(self) -> list[dict[str, Any]]:
         return [
             {
                 "name": "get_battery",
@@ -87,3 +103,8 @@ class DeviceTools:
         # Softvol control name depends on the overlay; adjust after `amixer scontrols`.
         subprocess.run(["amixer", "-q", "sset", "Master", f"{percent}%"], check=True)
         return f"volume set to {percent}%"
+
+    def _music(self, args: dict[str, Any]) -> str:
+        if self.devices.music is None:
+            return "Music isn't set up on this device."
+        return self.devices.music.do(args["action"])

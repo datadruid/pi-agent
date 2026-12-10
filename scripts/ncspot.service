@@ -1,0 +1,14 @@
+# Spotify player (ncspot) in the background; pi-agent controls it over its socket.
+# Installed per-user by scripts/install-ncspot.sh.
+[Unit]
+Description=ncspot Spotify player for pi-agent
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 @DIR@/scripts/ncspot-pty.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
