@@ -69,7 +69,11 @@ else
 fi
 
 echo
-echo "Hardware: $hw"
+if [[ "$name" == "auto" ]]; then
+  echo "Hardware: nothing to change; the right setup is picked each time the agent starts."
+else
+  echo "Hardware: $hw"
+fi
 if [[ $reboot_needed == 1 ]]; then
   echo "Then: sudo reboot  (the agent starts with the new profile on boot)"
 else
