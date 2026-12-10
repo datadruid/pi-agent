@@ -233,3 +233,48 @@ def test_hardware_profile_wins_over_dotenv(tmp_path, monkeypatch):
     for k in ("PI_AGENT_PROFILE", "PI_AGENT_SCREEN", "PI_AGENT_TOUCH", "PI_AGENT_AUDIO_DEVICE",
               "PI_AGENT_SCREEN_PINS"):
         monkeypatch.delenv(k, raising=False)
+
+
+def test_cloud_tts_request_and_fallback(tmp_path, monkeypatch):
+    import json as _json
+
+    from pi_agent.hardware import audio
+
+    sent = {}
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"\0\0" * 2400
+
+    def fake_urlopen(req, timeout):
+        sent["url"], sent["body"] = req.full_url, _json.loads(req.data)
+        sent["auth"] = req.headers["Authorization"]
+        return Resp()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    tts = audio.CloudTextToSpeech("k", "qwen/qwen-audio-3.1-tts-flash", voice="Luca_v3.1", response_format="pcm")
+    wav = tmp_path / "o.wav"
+    assert tts.synthesize("today it will be sunny and warm", str(wav))
+    assert sent["url"] == audio.OPENROUTER_TTS_URL and sent["auth"] == "Bearer k"
+    assert sent["body"] == {"model": "qwen/qwen-audio-3.1-tts-flash", "input": "today it will be sunny and warm",
+                            "response_format": "pcm", "voice": "Luca_v3.1"}
+    assert wav.read_bytes()[:4] == b"RIFF"
+
+    # a failing cloud voice falls back to the local one
+    a = audio.Audio(mock=False)
+
+    class Broken:
+        def synthesize(self, text, wav):
+            raise RuntimeError("offline")
+
+    a.cloud_tts = Broken()
+    calls = []
+    monkeypatch.setattr(audio.shutil, "which", lambda name: "/usr/bin/espeak-ng" if name == "espeak-ng" else None)
+    monkeypatch.setattr(audio.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    assert a._synthesize("hi", str(wav)) and calls[0][0] == "espeak-ng"

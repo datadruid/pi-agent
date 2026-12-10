@@ -399,6 +399,12 @@ def main() -> None:
         openrouter_provider=cfg.openrouter_provider,
     )
     log.info("provider %s, model %s", cfg.provider, cfg.model)
+    if cfg.tts == "openrouter" and cfg.openrouter_api_key:
+        from .hardware.audio import CloudTextToSpeech
+
+        devices.audio.cloud_tts = CloudTextToSpeech(
+            cfg.openrouter_api_key, cfg.tts_model, voice=cfg.tts_voice, response_format=cfg.tts_format)
+        log.info("voice: %s (%s) via OpenRouter, espeak fallback", cfg.tts_model, cfg.tts_voice)
 
     from .ui.display import build_display
 

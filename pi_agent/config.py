@@ -43,6 +43,10 @@ class Config:
     mic_device: str = ""  # empty = same as audio_device
     vosk_model: str = ""
     piper_voice: str = ""
+    tts: str = "local"  # "openrouter" (cloud voice) or "local" (piper / espeak-ng)
+    tts_model: str = "qwen/qwen-audio-3.1-tts-flash"
+    tts_voice: str = "Luca_v3.1"
+    tts_format: str = "pcm"  # 24 kHz 16-bit mono; "mp3" needs mpg123 or ffmpeg
     idle_reset_s: int = 300
     provider: str = "anthropic"  # "anthropic" or "openrouter"
     openrouter_api_key: str = field(default="", repr=False)
@@ -88,6 +92,10 @@ class Config:
             mic_device=e("PI_AGENT_MIC_DEVICE", ""),
             vosk_model=e("PI_AGENT_VOSK_MODEL", cls.vosk_model),
             piper_voice=e("PI_AGENT_PIPER_VOICE", cls.piper_voice),
+            tts=e("PI_AGENT_TTS", "openrouter" if or_key else "local"),
+            tts_model=e("PI_AGENT_TTS_MODEL", cls.tts_model),
+            tts_voice=e("PI_AGENT_TTS_VOICE", cls.tts_voice),
+            tts_format=e("PI_AGENT_TTS_FORMAT", cls.tts_format),
             idle_reset_s=int(e("PI_AGENT_IDLE_RESET_S", str(cls.idle_reset_s))),
             screen=e("PI_AGENT_SCREEN", cls.screen),
             stt=e("PI_AGENT_STT", "groq" if e("GROQ_API_KEY") else cls.stt),
