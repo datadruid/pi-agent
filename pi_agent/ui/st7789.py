@@ -58,6 +58,7 @@ def to_rgb565(img: Image.Image, dither: bool = True) -> bytes:
 
 class ST7789:
     NATIVE = (240, 320)  # panel width, height at rotation 0
+    MADCTL_FIX = 0x00  # bits this panel needs flipped for the right way round / colour order
     def __init__(
         self,
         *,
@@ -87,7 +88,7 @@ class ST7789:
         self._dc = DigitalOutputDevice(dc)
         self._rst = DigitalOutputDevice(rst, initial_value=True)
         self._bl = PWMOutputDevice(backlight, frequency=1000)
-        self._madctl = (_MADCTL[rotation] | (_BGR if bgr else 0)) ^ (0x40 if mirror else 0)
+        self._madctl = (_MADCTL[rotation] | (_BGR if bgr else 0)) ^ (0x40 if mirror else 0) ^ self.MADCTL_FIX
         self._invert = invert
         self._tuned = tuned
         self.reset()
@@ -163,6 +164,8 @@ class ST7796(ST7789):
     """ST7796S, 320x480 (Waveshare 3.5inch RPi LCD (F)). Portrait at rotation 0."""
 
     NATIVE = (320, 480)
+    # Waveshare 3.5inch (F): mirrored left-right and BGR out of the box (checked on the panel)
+    MADCTL_FIX = 0x40 | _BGR
 
     def __init__(self, **kw) -> None:
         kw.setdefault("rotation", 0)
