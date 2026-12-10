@@ -267,6 +267,15 @@ class Display:
         """Touch layout: the person's playlists to tap (None = still loading)."""
         self._set(screen="library", library=items)
 
+    def show_bluetooth(self, devices: list[tuple[str, str, str]] | None = None, note: str | None = None) -> None:
+        """Touch layout: Bluetooth audio devices to tap (connect, pair or disconnect)."""
+        changes: dict[str, Any] = {"screen": "bluetooth"}
+        if devices is not None:
+            changes["bt_devices"] = devices
+        if note is not None:
+            changes["bt_note"] = note
+        self._set(**changes)
+
     def show_status(self) -> None:
         self._set(screen="status", status_rows=self._status())
 

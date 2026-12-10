@@ -229,3 +229,39 @@ def test_touch_only_build_has_no_buttons(monkeypatch):
     b = Buttons()  # must not touch GPIO
     b.on_talk(lambda: None, lambda: None)
     b.on("menu", lambda: None)
+
+
+def test_bluetooth_list_and_connect():
+    from pi_agent.hardware.bluetooth import Bluetooth
+    from pi_agent.ui import portrait
+    from pi_agent.ui.screens import UIState
+
+    infos = {
+        "AA:AA:AA:AA:AA:01": "Name: Buds\nIcon: audio-headset\nPaired: yes\nConnected: no\n",
+        "AA:AA:AA:AA:AA:02": "Name: Phone\nIcon: phone\nPaired: no\nConnected: no\n",
+        "AA:AA:AA:AA:AA:03": "Name: Speaker\nIcon: audio-card\nPaired: no\nConnected: no\n",
+    }
+    calls = []
+
+    def run(args, timeout=15):
+        calls.append(args)
+        if args[0] == "devices":
+            return "\n".join(f"Device {m} x" for m in infos)
+        if args[0] == "info":
+            return infos[args[1]]
+        if "pair" in args:
+            infos[args[-1]] = infos[args[-1]].replace("Paired: no", "Paired: yes")
+            return "Pairing successful"
+        if args[0] == "connect":
+            return "Connection successful"
+        return ""
+
+    bt = Bluetooth(run=run)
+    devs = bt.devices()
+    assert [(d.name, d.state) for d in devs] == [("Buds", "paired"), ("Speaker", "new")]
+    assert bt.connect("AA:AA:AA:AA:AA:03") == "Connected to Speaker."
+    assert ["trust", "AA:AA:AA:AA:AA:03"] in calls
+    s = UIState(screen="bluetooth", bt_devices=[(d.name, d.mac, d.state) for d in devs])
+    portrait.render_overlay(s)
+    assert portrait.hit(s, 100, portrait.BT_TOP + 10) == ("bt", "AA:AA:AA:AA:AA:01", "paired", "Buds")
+    assert portrait.hit(UIState(screen="menu"), 230, portrait.TILE_TOP + portrait.TILE_H + 30) == ("bluetooth",)

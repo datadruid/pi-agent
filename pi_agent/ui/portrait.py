@@ -29,7 +29,7 @@ WARN = (255, 182, 80, 255)
 
 # Controls screen (the "menu" screen in the UI state)
 TILES = [("New chat", "Start over", "reset"), ("Status", "Battery, Wi-Fi", "status"),
-         ("Screen off", "Sleep now", "sleep"), ("Close", "Back to Claude", "close")]
+         ("Screen off", "Sleep now", "sleep"), ("Bluetooth", "Headphones, speaker", "bluetooth")]
 TILE_TOP, TILE_H, TILE_GAP = 34, 70, 8
 SLIDERS = [("Brightness", "brightness"), ("Volume", "volume")]
 SLIDER_TOP, SLIDER_H = TILE_TOP + 2 * (TILE_H + TILE_GAP) + 8, 54
@@ -40,6 +40,7 @@ MUSIC_BTNS = [("previous", W / 2 - 70), ("toggle", W / 2), ("next", W / 2 + 70)]
 MUSIC_BTN_Y, MUSIC_BTN_R = MUSIC_TOP + 70, 20
 NOW_Y = 140  # home screen's now-playing line
 LIB_TOP, LIB_ROW, LIB_ROWS = 40, 44, 9  # playlists screen
+BT_TOP, BT_ROWS = 74, 8  # Bluetooth screen (rows are LIB_ROW high)
 
 # Approval buttons
 APPROVE_Y0, APPROVE_Y1 = 410, 450
@@ -52,7 +53,7 @@ LINE_H = 20
 
 def entity_place(s: UIState) -> dict:
     """Always the middle of the screen; dimmer under reading panels."""
-    dim = 0.75 if s.screen in ("answer", "menu", "status", "library") else None
+    dim = 0.75 if s.screen in ("answer", "menu", "status", "library", "bluetooth") else None
     return dict(cx=W / 2, cy=H / 2 - 10, radius_scale=1.3, dim=dim)
 
 
@@ -269,6 +270,27 @@ def _library(d, s):
     _footer(d, "Tap to play · Swipe up to close")
 
 
+def _bluetooth(d, s):
+    _status_bar(d, s, "Bluetooth")
+    _text(d, (W / 2, 44), s.bt_note or "Tap a device to connect", font(14), MUTED, "ma")
+    rows = s.bt_devices[:BT_ROWS]
+    if not rows:
+        _centre_lines(d, "Put your headphones or speaker in pairing mode. Searching keeps going "
+                         "while this screen is open.", 200, font(15), MUTED)
+    else:
+        d.rounded_rectangle((16, BT_TOP - 6, W - 16, BT_TOP + LIB_ROW * len(rows) + 2), radius=14, fill=PANEL)
+        f, fs = font(15), font(13, 600)
+        for i, (name, _, state) in enumerate(rows):
+            y = BT_TOP + i * LIB_ROW
+            if i:
+                d.line((30, y - 2, W - 30, y - 2), fill=(255, 255, 255, 22))
+            label, colour = {"connected": ("Connected", GOOD), "paired": ("Connect", ACCENT)}.get(
+                state, ("Pair", ACCENT))
+            _text(d, (30, y + LIB_ROW / 2 - 2), _fit(name, f, W - 150), f, FG, "lm")
+            _text(d, (W - 30, y + LIB_ROW / 2 - 2), label, fs, colour, "rm")
+    _footer(d, "Tap Connected to disconnect · Swipe up to close")
+
+
 def _status(d, s):
     _status_bar(d, s, "Status")
     rows = (s.status_rows or [("Battery", f"{s.battery}%"), ("Wi-Fi", "Connected" if s.wifi else "Offline")])[:8]
@@ -314,7 +336,7 @@ def render_overlay(s: UIState) -> Image.Image:
         _answer(d, img, s)
     else:
         {"home": _home, "listening": _listening, "thinking": _thinking, "menu": _menu,
-         "status": _status, "library": _library, "approval": _approval, "error": _error}[s.screen](d, s)
+         "status": _status, "library": _library, "bluetooth": _bluetooth, "approval": _approval, "error": _error}[s.screen](d, s)
     return img
 
 
@@ -357,6 +379,12 @@ def hit(s: UIState, x: float, y: float) -> tuple | None:
         return None
     if s.screen == "status":
         return ("close",)
+    if s.screen == "bluetooth":
+        i = int((y - BT_TOP) // LIB_ROW)
+        if y >= BT_TOP and 0 <= i < min(BT_ROWS, len(s.bt_devices)):
+            name, mac, state = s.bt_devices[i]
+            return ("bt", mac, state, name)
+        return None
     if s.screen == "library" and s.library:
         i = int((y - LIB_TOP) // LIB_ROW)
         if 0 <= i < min(LIB_ROWS, len(s.library)) and y >= LIB_TOP:

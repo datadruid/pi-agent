@@ -160,6 +160,72 @@ def music_tap(agent: Agent, display: Any, kind: str) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+class BluetoothScreen:
+    """Controls > Bluetooth: keeps searching while open; a tap pairs, connects or disconnects."""
+
+    def __init__(self, display: Any) -> None:
+        from .hardware.bluetooth import Bluetooth
+
+        self.display = display
+        self.bt = Bluetooth()
+        self._scanning = threading.Lock()
+        self._busy = threading.Lock()
+
+    def _rows(self) -> list[tuple[str, str, str]]:
+        return [(d.name, d.mac, d.state) for d in self.bt.devices()]
+
+    def open(self) -> None:
+        if not self.bt.available():
+            self.display.show_bluetooth([], "Bluetooth isn't installed on this device")
+            return
+        self.display.show_bluetooth(None, "Searching…")
+        threading.Thread(target=self._scan_loop, daemon=True).start()
+
+    def _scan_loop(self) -> None:
+        if not self._scanning.acquire(blocking=False):
+            return
+        try:
+            if not self.bt.power_on():
+                self.display.show_bluetooth([], "Bluetooth is off or blocked")
+                return
+            self.display.show_bluetooth(self._rows(), None)
+            for _ in range(15):  # about two minutes, then stop to save power
+                if self.display.screen != "bluetooth":
+                    return
+                self.bt.scan(8)
+                if self.display.screen != "bluetooth":
+                    return
+                note = None if self._busy.locked() else "Tap a device to connect"
+                self.display.show_bluetooth(self._rows(), note)
+        except Exception:
+            log.exception("bluetooth scan failed")
+            self.display.show_bluetooth(None, "Bluetooth isn't responding")
+        finally:
+            self._scanning.release()
+
+    def tap(self, mac: str, state: str, name: str) -> None:
+        if not self._busy.acquire(blocking=False):
+            return
+
+        def run() -> None:
+            try:
+                if state == "connected":
+                    self.display.show_bluetooth(None, f"Disconnecting {name}…")
+                    note = self.bt.disconnect(mac)
+                else:
+                    self.display.show_bluetooth(None, f"{'Pairing with' if state == 'new' else 'Connecting to'} {name}…")
+                    note = self.bt.connect(mac)
+                if self.display.screen == "bluetooth":
+                    self.display.show_bluetooth(self._rows(), note)
+            except Exception:
+                log.exception("bluetooth %s failed", mac)
+                self.display.show_bluetooth(None, "That didn't work. Try again.")
+            finally:
+                self._busy.release()
+
+        threading.Thread(target=run, daemon=True).start()
+
+
 def show_library(agent: Agent, display: Any) -> None:
     """Controls > Playlists: list the person's Spotify playlists to tap."""
     music = agent.tools.devices.music
@@ -206,6 +272,7 @@ def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_presse
 
     haptics = agent.tools.devices.haptics
     talking = {"now": False}
+    bt_screen = BluetoothScreen(display)
 
     def hold_start(x: int, y: int) -> None:
         if not display.on:
@@ -253,6 +320,10 @@ def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_presse
             music_tap(agent, display, action[1])
         elif name == "library":
             show_library(agent, display)
+        elif name == "bluetooth":
+            bt_screen.open()
+        elif name == "bt":
+            bt_screen.tap(*action[1:])
         elif name == "play_uri":
             play_from_library(agent, display, action[1], action[2])
         elif name == "volume":
@@ -265,7 +336,7 @@ def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_presse
             display.wake()
             return
         screen = display.screen
-        if screen in ("menu", "status", "library"):
+        if screen in ("menu", "status", "library", "bluetooth"):
             if direction == "up":
                 display.home()
             return
