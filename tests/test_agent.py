@@ -216,3 +216,20 @@ def test_vosk_fallback_loads_only_when_needed_and_unloads():
     assert lazy.loaded and loads == ["/models/vosk"]
     time.sleep(0.2)
     assert not lazy.loaded
+
+
+def test_hardware_profile_wins_over_dotenv(tmp_path, monkeypatch):
+    import os
+
+    from pi_agent import config
+
+    for k in ("PI_AGENT_PROFILE", "PI_AGENT_SCREEN", "PI_AGENT_TOUCH", "PI_AGENT_AUDIO_DEVICE",
+              "PI_AGENT_SCREEN_PINS"):
+        monkeypatch.delenv(k, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("PI_AGENT_SCREEN=st7789\nPI_AGENT_PROFILE=touch\n")
+    cfg = config.Config.from_env(dotenv=env, user_env=None)
+    assert cfg.screen == "st7796" and os.environ["PI_AGENT_TOUCH"] == "gt911"
+    for k in ("PI_AGENT_PROFILE", "PI_AGENT_SCREEN", "PI_AGENT_TOUCH", "PI_AGENT_AUDIO_DEVICE",
+              "PI_AGENT_SCREEN_PINS"):
+        monkeypatch.delenv(k, raising=False)

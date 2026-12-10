@@ -61,3 +61,16 @@ Touch needs `/dev/i2c-1`: `sudo raspi-config nonint do_i2c 0`, or
 - Swipe down for Controls (new chat, status, screen off, brightness, volume),
   swipe up to close. On an answer, swipe up and down to scroll.
 - Approval requests show Cancel and Approve buttons.
+
+## Switching between the touchscreen and iPod case development
+
+Two hardware profiles live in `profiles/`: `touch` (this screen) and `ipod` (the
+2inch screen, wired buttons and the voiceHAT speaker). Each holds only the
+screen, touch and audio settings; everything else stays in `.env`.
+
+    scripts/use-profile.sh touch   # or: ipod
+
+It sets `PI_AGENT_PROFILE` in `.env`, says which `config.txt` line to change
+(the speaker overlay must be off for the touchscreen, on for the iPod setup) and
+what to swap physically, then restarts the agent, or asks you to reboot if
+`config.txt` changed.

@@ -20,6 +20,20 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip())
 
 
+PROFILES_DIR = Path(__file__).resolve().parent.parent / "profiles"
+
+
+def _peek(path: Path | None, key: str) -> str:
+    """One key's value from a .env file, without loading it."""
+    if path is None or not path.is_file():
+        return ""
+    for line in path.read_text().splitlines():
+        k, sep, v = line.strip().partition("=")
+        if sep and k.strip() == key:
+            return v.strip()
+    return ""
+
+
 @dataclass(frozen=True)
 class Config:
     model: str = "claude-haiku-5-5"
@@ -46,6 +60,14 @@ class Config:
         dotenv: Path | None = Path(".env"),
         user_env: Path | None = Path.home() / ".pi-agent.env",
     ) -> "Config":
+        # A hardware profile (profiles/<name>.env, picked by PI_AGENT_PROFILE in the
+        # environment or .env) loads first, so its screen/audio settings win over .env.
+        profile = os.environ.get("PI_AGENT_PROFILE") or _peek(dotenv, "PI_AGENT_PROFILE")
+        if profile:
+            path = PROFILES_DIR / f"{profile}.env"
+            if not path.is_file():
+                raise SystemExit(f"Unknown PI_AGENT_PROFILE {profile!r}: no {path}")
+            _load_dotenv(path)
         for path in (dotenv, user_env):
             if path is not None:
                 _load_dotenv(path)
