@@ -211,7 +211,8 @@ def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_presse
         elif screen == "answer" and direction in ("up", "down"):
             display.step(+1 if direction == "up" else -1)
 
-    touch = build_touch(320, 480, tap=tap, hold_start=hold_start, hold_end=hold_end, swipe=swipe)
+    touch = build_touch(320, 480, point=display.touch_marks.point,
+                        tap=tap, hold_start=hold_start, hold_end=hold_end, swipe=swipe)
     if touch is not None:
         log.info("touchscreen ready: hold to talk, swipe down for controls")
     return touch

@@ -83,6 +83,9 @@ class Display:
         self.on = True
         self.frames = 0
         self.level_source: Callable[[], float] | None = None  # live mic level 0..1
+        from .touchmark import TouchMarks
+
+        self.touch_marks = TouchMarks()  # finger feedback on the touchscreen
         self.entity = None
         self._mood = ""
         if style == "entity":
@@ -301,6 +304,8 @@ class Display:
             if key != layer_key:
                 layer, layer_key = self.ov.render_overlay(s), key
             img = self.ov.compose(self.entity.render(), layer)
+            if self.touch_marks.active():
+                self.touch_marks.draw(img)
             self.frames += 1
             if self.panel is not None:
                 try:

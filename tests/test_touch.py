@@ -51,3 +51,22 @@ def test_portrait_display_renders_every_screen():
         assert d.state.brightness == 0.05 and d.state.volume == 100
     finally:
         d.close()
+
+
+def test_touch_smudge_draws_and_fades():
+    import time
+
+    from PIL import Image
+
+    from pi_agent.ui import touchmark
+
+    marks = touchmark.TouchMarks()
+    assert not marks.active()
+    marks.point((100, 200))
+    img = marks.draw(Image.new("RGB", (320, 480)))
+    assert img.getpixel((100, 200))[0] > 100 and img.getpixel((10, 10)) == (0, 0, 0)
+    marks.point(None)
+    assert marks.active()
+    time.sleep(touchmark.FADE_S + 0.05)
+    marks.draw(Image.new("RGB", (320, 480)))
+    assert not marks.active()

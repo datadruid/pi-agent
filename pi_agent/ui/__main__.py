@@ -145,12 +145,14 @@ def save_gif(frames, path: Path, fps: float = 12.5) -> None:
                    optimize=True)
 
 
-def run_entity_demo(lcd, portrait: bool = False) -> None:
+def run_entity_demo(lcd, portrait: bool = False, marks=None) -> None:
     """Loop the all-states timeline on the panel and print the frame rate."""
     fps_at, frames = time.monotonic(), 0
     while True:
         for img in simulate(ALL_STATES, fps=15, portrait=portrait):
             t0 = time.monotonic()
+            if marks is not None and marks.active():
+                marks.draw(img)
             lcd.show(img)
             frames += 1
             if time.monotonic() - fps_at > 10:
@@ -230,12 +232,15 @@ def main() -> None:
         os.environ["PI_AGENT_SCREEN_PINS"] = "header"
     pins = dict(dc=22, rst=27, backlight=18) if header else {}
     lcd = cls(rotation=args.rotation, bgr=args.bgr, invert=not args.no_invert, mirror=args.mirror, **pins)
+    marks = None
     if args.touch_test:
         from ..hardware.touch import build_touch
+        from .touchmark import TouchMarks
 
+        marks = TouchMarks()
         os.environ.setdefault("PI_AGENT_TOUCH", "gt911")
         touch = build_touch(
-            lcd.width, lcd.height,
+            lcd.width, lcd.height, point=marks.point,
             tap=lambda x, y: print(f"tap {x},{y}"),
             hold_start=lambda x, y: print(f"hold {x},{y}"),
             hold_end=lambda: print("release"),
@@ -248,7 +253,7 @@ def main() -> None:
             print("Showing colour bars. Ctrl-C to clear the screen and quit.")
             threading.Event().wait()
         elif args.style == "entity" or portrait:
-            run_entity_demo(lcd, portrait=portrait)
+            run_entity_demo(lcd, portrait=portrait, marks=marks)
         else:
             run_demo(lcd)
     except KeyboardInterrupt:
