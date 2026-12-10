@@ -46,6 +46,11 @@ def ask_safely(agent: Agent, text: str, display: Any = None) -> tuple[str, bool]
     except anthropic.APIStatusError as exc:
         log.error("API error %s: %s", exc.status_code, exc.message)
         return "Something went wrong talking to the server.", False
+    except TimeoutError:
+        return "That took too long. Try again.", False
+    except (RuntimeError, OSError) as exc:  # PicoClaw brain: no answer or not runnable
+        log.error("brain failed: %s", exc)
+        return "I couldn't get an answer just now.", False
 
 
 def run_text(agent: Agent, display: Any = None) -> None:
@@ -102,7 +107,9 @@ def status_rows(cfg: Config, agent: Agent) -> list[tuple[str, str]]:
         battery += " (mock)"
     ssid = wifi_name() if wifi_up() else ""
     model = cfg.model.split("/")[-1].replace("claude-", "").replace("-", " ").title()
-    turns = sum(1 for m in agent.messages if m["role"] == "user" and isinstance(m["content"], str))
+    if cfg.brain == "picoclaw":
+        model = "PicoClaw"
+    turns = sum(1 for m in getattr(agent, "messages", []) if m["role"] == "user" and isinstance(m["content"], str))
     return [
         ("Battery", battery),
         ("Wi-Fi", ssid or ("Connected" if wifi_up() else "Offline")),
@@ -545,12 +552,20 @@ def main() -> None:
 
     cfg = Config.from_env()
     devices = build_devices(cfg.hardware, cfg.audio_device, cfg.piper_voice, cfg.mic_device)
-    agent = Agent(
-        DeviceTools(devices), model=cfg.model, effort=cfg.effort, idle_reset_s=cfg.idle_reset_s,
-        provider=cfg.provider, api_key=cfg.openrouter_api_key,
-        openrouter_provider=cfg.openrouter_provider,
-    )
-    log.info("provider %s, model %s", cfg.provider, cfg.model)
+    if cfg.brain == "picoclaw":
+        from .picoclaw import PicoClawBrain
+
+        agent = PicoClawBrain(DeviceTools(devices))
+        if not agent.available():
+            raise SystemExit(f"PI_AGENT_BRAIN=picoclaw but {agent.binary} isn't there")
+        log.info("brain: PicoClaw (%s), session %s", agent.binary, agent.session)
+    else:
+        agent = Agent(
+            DeviceTools(devices), model=cfg.model, effort=cfg.effort, idle_reset_s=cfg.idle_reset_s,
+            provider=cfg.provider, api_key=cfg.openrouter_api_key,
+            openrouter_provider=cfg.openrouter_provider,
+        )
+        log.info("provider %s, model %s", cfg.provider, cfg.model)
     if cfg.music == "ncspot":
         from .hardware.music import Music, Ncspot
 

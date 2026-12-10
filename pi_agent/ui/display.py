@@ -41,6 +41,19 @@ TOOL_LABELS = {
     "get_battery": "Checking the battery",
     "get_time": "Checking the time",
     "vibrate": "Buzzing",
+    "music": "Controlling the music",
+    "play_music": "Finding music",
+    # PicoClaw's tools (PI_AGENT_BRAIN=picoclaw)
+    "web_search": "Searching the web",
+    "web_fetch": "Reading a web page",
+    "cron": "Setting a reminder",
+    "exec": "Running a command",
+    "spawn": "Starting a helper",
+    "subagent": "Starting a helper",
+    "read_file": "Reading notes",
+    "write_file": "Saving a note",
+    "edit_file": "Updating a note",
+    "message": "Sending a message",
 }
 
 

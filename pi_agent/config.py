@@ -59,6 +59,7 @@ class Config:
     tts_model: str = "qwen/qwen-audio-3.1-tts-flash"
     tts_voice: str = "Luca_v3.1"
     tts_format: str = "pcm"  # 24 kHz 16-bit mono; "mp3" needs mpg123 or ffmpeg
+    brain: str = "claude"  # "picoclaw": hand each request to PicoClaw (web, weather, reminders, skills)
     music: str = "off"  # "ncspot": Spotify via a running ncspot
     ncspot_socket: str = ""  # default $XDG_RUNTIME_DIR/ncspot/ncspot.sock
     idle_reset_s: int = 300
@@ -113,6 +114,7 @@ class Config:
             tts_model=e("PI_AGENT_TTS_MODEL", cls.tts_model),
             tts_voice=e("PI_AGENT_TTS_VOICE", cls.tts_voice),
             tts_format=e("PI_AGENT_TTS_FORMAT", cls.tts_format),
+            brain=e("PI_AGENT_BRAIN", cls.brain),
             music=e("PI_AGENT_MUSIC", cls.music),
             ncspot_socket=e("PI_AGENT_NCSPOT_SOCKET", cls.ncspot_socket),
             idle_reset_s=int(e("PI_AGENT_IDLE_RESET_S", str(cls.idle_reset_s))),
