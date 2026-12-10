@@ -23,7 +23,15 @@ def test_brain_runs_picoclaw_and_reports_tools(tmp_path):
         "echo '19:01:04 INF events x.go:1 > Runtime event: agent.turn.end'\n"
     )
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-    brain = PicoClawBrain(DeviceTools(build_devices("mock")), binary=str(fake))
+    brain = PicoClawBrain(DeviceTools(build_devices("mock")), binary=str(fake), workspace=str(tmp_path / "dev"))
+    main = tmp_path / "main"
+    (main / "memory").mkdir(parents=True)
+    (main / "sessions").mkdir()
+    (main / "SOUL.md").write_text("calm")
+    brain.prepare_workspace(str(main))
+    assert (tmp_path / "dev" / "SOUL.md").read_text() == "calm"
+    assert (tmp_path / "dev" / "memory").is_symlink() and not (tmp_path / "dev" / "sessions").exists()
+    assert brain.env["PICOCLAW_AGENTS_DEFAULTS_WORKSPACE"] == str(tmp_path / "dev")
     tools = []
     reply = brain.ask("weather?", on_tool=lambda n, a: tools.append(n))
     assert reply.startswith("Sunny, 18 degrees.") and brain.session in reply

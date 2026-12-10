@@ -558,6 +558,7 @@ def main() -> None:
         agent = PicoClawBrain(DeviceTools(devices))
         if not agent.available():
             raise SystemExit(f"PI_AGENT_BRAIN=picoclaw but {agent.binary} isn't there")
+        agent.prepare_workspace()
         log.info("brain: PicoClaw (%s), session %s", agent.binary, agent.session)
     else:
         agent = Agent(

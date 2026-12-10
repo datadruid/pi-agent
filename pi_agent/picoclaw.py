@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import threading
 import time
+from pathlib import Path
 from typing import Any, Callable
 
 log = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ class PicoClawBrain:
     """Same surface as Agent where the front end needs it: ask(), reset(), tools."""
 
     def __init__(self, tools: Any, binary: str = "", session_prefix: str = "pi:device",
-                 timeout: float = 120.0, voice_style: bool = True) -> None:
+                 timeout: float = 120.0, voice_style: bool = True, workspace: str = "") -> None:
         self.tools = tools  # DeviceTools: the front end still uses its devices (audio, haptics)
         self.binary = binary or shutil.which("picoclaw") or os.path.expanduser("~/.local/bin/picoclaw")
         self.session_prefix = session_prefix
@@ -60,14 +61,40 @@ class PicoClawBrain:
         self._n = int(time.time())
         self.session = f"{session_prefix}:{self._n}"
         self.model = "picoclaw"
+        # The CLI keeps one conversation per workspace, shared with cron and other CLI use,
+        # so the device gets its own workspace (persona and long-term memory linked in).
+        self.workspace = Path(workspace or os.path.expanduser("~/.picoclaw/device-workspace"))
+        self.env = {**os.environ, "NO_COLOR": "1",
+                    "PICOCLAW_AGENTS_DEFAULTS_WORKSPACE": str(self.workspace)}
+
+    def prepare_workspace(self, main: str = "") -> None:
+        """Create the device workspace once: copy the persona files, link memory and skills."""
+        src = Path(main or os.path.expanduser("~/.picoclaw/workspace"))
+        self.workspace.mkdir(parents=True, exist_ok=True)
+        if not src.is_dir():
+            return
+        for item in src.iterdir():
+            dest = self.workspace / item.name
+            if dest.exists() or dest.is_symlink() or item.name == "sessions":
+                continue
+            if item.is_dir():
+                dest.symlink_to(item)  # memory/, skills/ ... stay shared with PicoClaw
+            elif item.suffix == ".md":
+                shutil.copy2(item, dest)
 
     def available(self) -> bool:
         return os.path.isfile(self.binary) and os.access(self.binary, os.X_OK)
 
     def reset(self) -> None:
+        """New chat: PicoClaw's /clear empties the device workspace's conversation."""
         self._n += 1
         self.session = f"{self.session_prefix}:{self._n}"
-        log.info("picoclaw: new session %s", self.session)
+        try:
+            subprocess.run([self.binary, "--no-color", "agent", "-s", self.session, "-m", "/clear"],
+                           env=self.env, capture_output=True, timeout=30)
+            log.info("picoclaw: conversation cleared")
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.warning("picoclaw /clear failed: %s", exc)
 
     def ask(self, text: str, on_tool: Callable[[str, dict[str, Any]], None] | None = None) -> str:
         message = (VOICE_STYLE if self.voice_style else "") + text
@@ -75,7 +102,7 @@ class PicoClawBrain:
         if on_tool is not None:
             cmd.insert(3, "--debug")
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                env={**os.environ, "NO_COLOR": "1"})
+                                env=self.env)
         seen: list[str] = []
         chunks: list[str] = []
         killed = threading.Event()
