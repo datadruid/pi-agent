@@ -52,7 +52,11 @@ if [[ "$hw_profile" == "touch" || "$hw_profile" == "zero" ]]; then
     hw="Power off, move the SD card to the Zero 2 W, mount it on the 3.5inch screen, and plug the USB mic (or headset adapter) into the port labelled USB through an OTG adapter. Pair earbuds from Controls > Bluetooth."
     swap_mb=$(awk '/SwapTotal/ {print int($2/1024)}' /proc/meminfo)
     if (( swap_mb < 256 )); then
-      echo "The Zero has 512 MB: add swap for safety:  sudo sed -i 's/^CONF_SWAPSIZE=.*/CONF_SWAPSIZE=512/' /etc/dphys-swapfile && sudo systemctl restart dphys-swapfile"
+      if [[ -f /etc/dphys-swapfile ]]; then  # older Pi OS
+        echo "The Zero has 512 MB: add swap for safety:  sudo sed -i 's/^CONF_SWAPSIZE=.*/CONF_SWAPSIZE=512/' /etc/dphys-swapfile && sudo systemctl restart dphys-swapfile"
+      else  # newer Pi OS: rpi-swap sizes zram to the memory by itself
+        echo "Swap is only ${swap_mb} MB. Newer Pi OS sets it with rpi-swap: see /etc/rpi/swap.conf ([Zram] / [File])."
+      fi
     fi
     if [[ "$(cat /sys/class/rfkill/rfkill0/soft 2>/dev/null)" == "1" ]]; then
       echo "Bluetooth is switched off:  echo 0 | sudo tee /sys/class/rfkill/rfkill0/soft"
