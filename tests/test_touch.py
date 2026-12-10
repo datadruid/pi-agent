@@ -25,8 +25,7 @@ def test_tap_hold_and_swipe():
 
 def test_portrait_hit_targets():
     home = UIState(screen="home")
-    x0, y0, x1, y1, text = portrait._chips()[0]
-    assert portrait.hit(home, (x0 + x1) / 2, (y0 + y1) / 2) == ("ask", text)
+    assert portrait.hit(home, 160, 360) is None  # no suggestions: hold anywhere to talk
     ap = UIState(screen="approval", message="Send it?")
     assert portrait.hit(ap, 80, 430) == ("approve", False)
     assert portrait.hit(ap, 240, 430) == ("approve", True)

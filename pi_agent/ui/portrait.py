@@ -26,8 +26,6 @@ ON_ACCENT = (8, 12, 30, 255)
 GOOD = (90, 225, 160, 255)
 WARN = (255, 182, 80, 255)
 
-SUGGESTIONS = ["What time is it?", "How's my battery?", "Tell me something interesting"]
-CHIP_TOP, CHIP_H, CHIP_GAP = 332, 30, 8
 
 # Controls screen (the "menu" screen in the UI state)
 TILES = [("New chat", "Start over", "reset"), ("Status", "Battery, Wi-Fi", "status"),
@@ -89,17 +87,6 @@ def _status_bar(d, s: UIState, title: str) -> None:
 
 def _footer(d, text: str) -> None:
     _text(d, (W / 2, H - 22), text, font(12), MUTED, "ma")
-
-
-def _chips():
-    f = font(14)
-    out = []
-    y = CHIP_TOP
-    for text in SUGGESTIONS:
-        w = f.getlength(text) + 28
-        out.append(((W - w) / 2, y, (W + w) / 2, y + CHIP_H, text))
-        y += CHIP_H + CHIP_GAP
-    return out
 
 
 def _tiles():
@@ -177,10 +164,6 @@ def _home(d, s):
         else:
             d.polygon([(x0 - 17, NOW_Y + 1), (x0 - 17, NOW_Y + 11), (x0 - 9, NOW_Y + 6)], fill=MUTED)
         _text(d, (x0, NOW_Y + 6), label, f, FG if s.music_playing else MUTED, "lm")
-    f = font(14)
-    for x0, y0, x1, y1, text in _chips():
-        d.rounded_rectangle((x0, y0, x1, y1), radius=15, fill=CHIP)
-        _text(d, ((x0 + x1) / 2, (y0 + y1) / 2), text, f, FG, "mm")
     _footer(d, "Touch and hold to talk")
 
 
@@ -322,9 +305,6 @@ def compose(entity_frame: Image.Image, overlay: Image.Image) -> Image.Image:
 def hit(s: UIState, x: float, y: float) -> tuple | None:
     """What a tap at (x, y) does on this screen, as an action tuple, or None."""
     if s.screen == "home":
-        for x0, y0, x1, y1, text in _chips():
-            if x0 - 6 <= x <= x1 + 6 and y0 - 4 <= y <= y1 + 4:
-                return ("ask", text)
         if s.music_title and NOW_Y - 10 <= y <= NOW_Y + 22:
             return ("music", "toggle")
         return None
