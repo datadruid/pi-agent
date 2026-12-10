@@ -151,8 +151,7 @@ def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_presse
 
     def hold_start(x: int, y: int) -> None:
         if not display.on:
-            display.wake()
-            return
+            display.wake()  # and carry on: hold from sleep = wake and talk
         if display.screen in ("menu", "status", "approval") or talk_pressed is None:
             return
         talking["now"] = True
@@ -211,7 +210,12 @@ def attach_touch(display: Any, agent: Agent, flags: dict[str, bool], talk_presse
         elif screen == "answer" and direction in ("up", "down"):
             display.step(+1 if direction == "up" else -1)
 
-    touch = build_touch(320, 480, point=display.touch_marks.point,
+    def point(p) -> None:
+        display.touch_marks.point(p)
+        if p is not None:
+            display.activity()
+
+    touch = build_touch(320, 480, point=point, slow=lambda: not display.on,
                         tap=tap, hold_start=hold_start, hold_end=hold_end, swipe=swipe)
     if touch is not None:
         log.info("touchscreen ready: hold to talk, swipe down for controls")
@@ -309,7 +313,9 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
     selecting = {"now": False}  # centre pressed on a menu: its release isn't a turn
 
     def pressed() -> None:
-        if display is not None and (display.screen in ("menu", "status", "approval") or not display.on):
+        if display is not None and not display.on:
+            display.wake()  # the talk key wakes the screen and starts listening in one press
+        if display is not None and display.screen in ("menu", "status", "approval"):
             selecting["now"] = True
             select(display, agent)
             return

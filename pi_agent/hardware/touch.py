@@ -154,9 +154,11 @@ class TouchInput:
     """Polls the GT911 at ~60 Hz in a thread and drives a Gestures."""
 
     def __init__(self, panel: GT911, gestures: Gestures, hz: float = 60,
-                 point: Callable[[tuple[int, int] | None], None] | None = None) -> None:
+                 point: Callable[[tuple[int, int] | None], None] | None = None,
+                 slow: Callable[[], bool] | None = None, slow_hz: float = 10) -> None:
         self.panel, self.gestures, self.period = panel, gestures, 1.0 / hz
         self.point = point  # raw finger position every tick (None = lifted), for on-screen feedback
+        self.slow, self.slow_period = slow, 1.0 / slow_hz  # poll less often while the screen sleeps
         self._stop = threading.Event()
         self._lifted_at: float | None = None
         self._thread = threading.Thread(target=self._loop, name="touch", daemon=True)
@@ -182,7 +184,8 @@ class TouchInput:
                 self.gestures.feed(current, now)
             except Exception:
                 log.exception("touch handler failed")
-            time.sleep(self.period)
+            asleep = current is None and self.slow is not None and self.slow()
+            time.sleep(self.slow_period if asleep else self.period)
 
     def close(self) -> None:
         self._stop.set()
@@ -190,7 +193,7 @@ class TouchInput:
         self.panel.close()
 
 
-def build_touch(width: int, height: int, point=None, **handlers) -> TouchInput | None:
+def build_touch(width: int, height: int, point=None, slow=None, **handlers) -> TouchInput | None:
     """GT911 from env settings (PI_AGENT_TOUCH=gt911); None if off or not found."""
     e = os.environ.get
     if e("PI_AGENT_TOUCH", "") != "gt911":
@@ -208,4 +211,4 @@ def build_touch(width: int, height: int, point=None, **handlers) -> TouchInput |
     except OSError as exc:
         log.warning("touch screen unavailable: %s", exc)
         return None
-    return TouchInput(panel, Gestures(**handlers), point=point)
+    return TouchInput(panel, Gestures(**handlers), point=point, slow=slow)

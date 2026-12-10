@@ -74,3 +74,12 @@ It sets `PI_AGENT_PROFILE` in `.env`, says which `config.txt` line to change
 (the speaker overlay must be off for the touchscreen, on for the iPod setup) and
 what to swap physically, then restarts the agent, or asks you to reboot if
 `config.txt` changed.
+
+## Sleep and wake
+
+When nothing happens the screen dims after 30 s, drops to a faint breathing
+glow after 90 s, and switches the backlight off after 5 minutes. Listening,
+thinking, approvals and speech never count as idle, and long answers get extra
+reading time. A tap wakes the screen without doing anything else; holding
+wakes it and starts talking in one move, as does the talk key. Change the
+timings with PI_AGENT_DIM_S, PI_AGENT_SLEEP_S and PI_AGENT_OFF_S (0 skips a stage).

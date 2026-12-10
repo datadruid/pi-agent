@@ -88,7 +88,7 @@ def test_entity_display_animates_and_follows_the_turn():
         d.error("I can't reach the internet right now.")
         assert d.mood == "error" and d.state.message
         d.sleep()
-        assert d.mood == "sleeping" and panel.level == 0.5 and not d.on
+        assert d.mood == "sleeping" and panel.level == 0.3 and not d.on
         d.wake()
         assert d.mood == "idle" and panel.level == 1.0
     finally:
@@ -112,5 +112,40 @@ def test_approval_waits_for_the_keys():
         th.join(2)
         assert result["ok"] is True and d.screen == "home"
         assert not d.resolve_approval(False)
+    finally:
+        d.close()
+
+
+def test_idle_dims_then_sleeps_then_switches_off():
+    panel = Panel()
+    d = Display(panel, style="entity", fps=30)
+    d.dim_s, d.sleep_s, d.off_s = 0.15, 0.4, 0.7
+    try:
+        d.activity()
+        time.sleep(0.3)
+        assert d.dimmed and d.on and abs(panel.level - 0.35) < 1e-6
+        d.activity()  # a touch undims
+        assert not d.dimmed and panel.level == 1.0
+        time.sleep(0.55)
+        assert not d.on and d.mood == "sleeping" and panel.level == 0.3
+        time.sleep(0.5)
+        assert d.off and panel.level == 0
+        frames = panel.frames
+        time.sleep(0.2)
+        assert panel.frames == frames  # nothing drawn while off
+        d.wake()
+        assert d.on and not d.off and d.screen == "home" and panel.level == 1.0
+    finally:
+        d.close()
+
+
+def test_busy_screens_never_dim():
+    panel = Panel()
+    d = Display(panel, style="entity", fps=30)
+    d.dim_s, d.sleep_s, d.off_s = 0.1, 0.2, 0.3
+    try:
+        d.listening()
+        time.sleep(0.4)
+        assert d.on and not d.dimmed and panel.level == 1.0
     finally:
         d.close()

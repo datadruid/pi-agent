@@ -29,8 +29,13 @@ ANSWER_HOLD_S = 45
 SCROLL_STEP = 44
 _TICK = {"listening": 0.1, "thinking": 0.33}
 DEFAULT_FPS = 15
-SLEEP_FPS = 6
-SLEEP_BACKLIGHT = 0.5  # entity style: the sleeping glow stays visible, dimmer
+SLEEP_FPS = 4
+SLEEP_BACKLIGHT = 0.3  # entity style: the sleeping glow stays visible, dimmer
+DIM_LEVEL = 0.35  # share of the chosen brightness while dimmed
+# Idle stages, seconds of nothing happening (PI_AGENT_DIM_S / _SLEEP_S / _OFF_S; 0 = never)
+DIM_S, SLEEP_S, OFF_S = 30.0, 90.0, 300.0
+BUSY_SCREENS = ("listening", "thinking", "approval")
+READ_S_PER_LINE = 1.5  # long answers keep the screen awake longer
 
 TOOL_LABELS = {
     "get_battery": "Checking the battery",
@@ -80,7 +85,21 @@ class Display:
         self._answer_until = 0.0
         self._started = time.monotonic()
         self._approval: dict[str, Any] | None = None
-        self.on = True
+        self.on = True  # False while sleeping or off
+        self.dimmed = False
+        self.off = False  # backlight off, drawing paused
+        self._idle_since = time.monotonic()
+        import os
+
+        def _secs(name: str, default: float) -> float:
+            try:
+                return float(os.environ.get(name, default))
+            except ValueError:
+                return default
+
+        self.dim_s = _secs("PI_AGENT_DIM_S", DIM_S)
+        self.sleep_s = _secs("PI_AGENT_SLEEP_S", SLEEP_S)
+        self.off_s = _secs("PI_AGENT_OFF_S", OFF_S)
         self.frames = 0
         self.level_source: Callable[[], float] | None = None  # live mic level 0..1
         from .touchmark import TouchMarks
@@ -101,6 +120,7 @@ class Display:
 
     # -- state changes (called from the agent loop and key handlers) ----------
     def _set(self, **changes: Any) -> None:
+        self._idle_since = time.monotonic()
         with self._cond:
             self._state = replace(self._state, **changes)
             self._dirty = True
@@ -236,24 +256,73 @@ class Display:
     def show_status(self) -> None:
         self._set(screen="status", status_rows=self._status())
 
+    def _backlight(self, level: float) -> None:
+        if self.panel is not None and hasattr(self.panel, "brightness"):
+            try:
+                self.panel.brightness(level)
+            except Exception:
+                log.exception("backlight change failed")
+
     def sleep(self) -> None:
-        """Until the next key press: entity style breathes a faint glow, classic turns the backlight off."""
+        """Until the next touch or key: entity style breathes a faint glow, classic turns the backlight off."""
         self.on = False
+        self.dimmed = False
         if self.style == "entity":
             self._set(screen="sleeping")
-            level = SLEEP_BACKLIGHT
+            self._backlight(SLEEP_BACKLIGHT * self._state.brightness)
         else:
-            level = 0
-        if self.panel is not None and hasattr(self.panel, "brightness"):
-            self.panel.brightness(level)
+            self._backlight(0)
+
+    def power_off(self) -> None:
+        """Deepest idle stage: backlight off and no drawing until woken."""
+        self.on = False
+        self.off = True
+        self.dimmed = False
+        self._backlight(0)
 
     def wake(self) -> None:
-        if not self.on:
+        """Back to full brightness; from sleep or off this also goes home."""
+        was_asleep = not self.on
+        self.activity()
+        if was_asleep:
             self.on = True
-            if self.panel is not None and hasattr(self.panel, "brightness"):
-                self.panel.brightness(self._state.brightness)
-            if self._state.screen == "sleeping":
-                self.home()
+            self.off = False
+            self._backlight(self._state.brightness)
+            if self._state.screen == "sleeping" or self.style == "entity":
+                if self._state.screen in ("sleeping", "home", "answer", "error"):
+                    self.home()
+            with self._cond:
+                self._cond.notify()
+
+    def activity(self) -> None:
+        """A touch or key press: restart the idle timer and undo dimming."""
+        self._idle_since = time.monotonic()
+        if self.dimmed and self.on:
+            self.dimmed = False
+            self._backlight(self._state.brightness)
+
+    def _idle_s(self, s: UIState) -> float:
+        """Seconds the screen has been idle; 0 while something is going on."""
+        if s.screen in BUSY_SCREENS or s.speaking:
+            self._idle_since = time.monotonic()
+            return 0.0
+        idle = time.monotonic() - self._idle_since
+        if s.screen == "answer":  # time to read a long answer
+            lines = len(s.answer) / 40
+            idle -= max(0.0, lines - 6) * READ_S_PER_LINE
+        return max(0.0, idle)
+
+    def _idle_step(self, s: UIState) -> None:
+        """Dim, sleep, then switch off as idle time passes."""
+        idle = self._idle_s(s)
+        if self.off_s and idle >= self.off_s and not self.off:
+            self.power_off()
+        elif self.sleep_s and idle >= self.sleep_s and self.on:
+            self.sleep()
+            self._idle_since = time.monotonic() - idle  # keep counting towards off
+        elif self.dim_s and idle >= self.dim_s and self.on and not self.dimmed:
+            self.dimmed = True
+            self._backlight(DIM_LEVEL * self._state.brightness)
 
     # -- drawing --------------------------------------------------------------
     def _loop(self) -> None:
@@ -299,6 +368,13 @@ class Display:
             last = t0
             if s.screen in ("answer", "error") and not s.speaking and t0 > self._answer_until:
                 self.home()
+                continue
+            self._idle_step(s)
+            if self.off:  # nothing to draw until something wakes us
+                with self._cond:
+                    if not self._stop:
+                        self._cond.wait(timeout=1.0)
+                last = time.monotonic()
                 continue
             key = (repr(replace(s, levels=[], now=None)), time.strftime("%H:%M"))
             if key != layer_key:
