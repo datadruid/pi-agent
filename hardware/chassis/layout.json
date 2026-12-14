@@ -56,13 +56,46 @@
   "SCR_W": 61.0,
   "SCR_H": 92.44,
   "SCR_TOP_GAP": 4.5,
-  "SCR_T": 8.0,
+  "SCR_T": 6.6,
+  "SCR_GAP": 3.0,
+  "SCR_PADS": [
+   [
+    6.0,
+    3.48
+   ],
+   [
+    55.0,
+    3.48
+   ],
+   [
+    6.0,
+    61.48
+   ],
+   [
+    55.0,
+    61.48
+   ]
+  ],
+  "SCR_PAD_D": 6.0,
+  "GH_SOCKET": [
+   21.0,
+   10.5,
+   22.0,
+   4.0
+  ],
+  "SPRING_PINS": [
+   53.0,
+   12.4,
+   6.0,
+   27.0
+  ],
+  "KEEP_SPRING_PINS": false,
   "BRD_L": 65.0,
   "BRD_W": 30.0,
   "HOLE_IN": 3.5,
   "POST_OD": 5.5,
   "POST_HOLE": 3.6,
-  "PI_POST": 2.0,
+  "PI_POST": 3.4,
   "CLIP_POST": 9.0,
   "SUGAR_POST": 10.5,
   "SUGAR_Y": 0.0,
@@ -74,11 +107,6 @@
   "SPK_W": 15.0,
   "SPK_H": 11.0,
   "SPK_T": 3.5,
-  "POGO_W": 52.0,
-  "POGO_H": 6.0,
-  "POGO_FROM_TOP": 6.0,
-  "CABLE_W": 14.0,
-  "CABLE_H": 4.0,
   "FIX_HOLE": 2.7
  }
 }

@@ -18,7 +18,7 @@ Each fact is tagged:
 | Raspberry Pi Codec Zero (DA7212) | 65 × 31 mm [V], tallest part ~6 mm [I/M] | HAT on the 40-pin header; 1.2 W into 8 Ω mono speaker via screw terminal; onboard MEMS mic [V] |
 | Pimoroni Clipper HAT Mini (SIMCom A7683E LTE Cat-1) | 65 × 30 × 17 mm incl. connectors [V] | socket header, SMA, nano-SIM, 440 µF onboard, peak 700 mA [V]; modem VBAT made by an AP7361E LDO set to 3.78 V [V, schematic] |
 | PiSugar S | PCB 65 × 30 mm, cell 58 × 28.5 × 10 mm [V], board + cell ~13 mm [I/M] | 1200 mAh, 5 V / 2.5 A max out, USB-C in, power switch, button, auto-start switch, no I2C [V] |
-| Waveshare 3.5" RPi LCD (F) | 61.00 × 92.44 mm, active area 49.36 × 73.84 mm [V], thickness ~7–9 mm [M] | ST7796S SPI + GT911 touch on I2C, 5 V [V] |
+| Waveshare 3.5" RPi LCD (F) | 61.00 × 92.44 mm, active area 49.36 × 73.84 mm, 6.6 mm glass to PCB back + 8 mm standoffs = 14.6 mm [V, Waveshare drawing] | ST7796S SPI + GT911 touch on I2C, 5 V [V] |
 
 The concept drawing (`pienclosure.svg`) is drawn around the screen: its black
 front panel is exactly 61 × 92.5 mm and its blue window is exactly 49.4 × 73.8 mm,
@@ -26,15 +26,16 @@ so the box is already as narrow as the screen allows (5.5 mm of shell each side)
 
 ## 2. Verdict on the 72 × 114 × 29 mm box
 
-The box is a 3D print, so its depth can change; the width and height of the
-concept work as drawn.
+**Current answer (2026-12-14): the width stays 72 mm, but the shell grows to
+about 72 × 117 × 33 mm** (cavity 68 × 113 × 29 mm): 3 mm taller for the boost
+board, and 4 mm deeper once the screen's real thickness is in. The box is a 3D
+print, so that is a change to the model, not a problem.
 
-**It fits, but only if the boards sit side by side behind the screen, not in
-one tower, and only just in depth.** A tower (screen, Pi, Codec, Clipper,
+The boards have to sit side by side behind the screen, not in one tower. A tower (screen, Pi, Codec, Clipper,
 PiSugar all on one header) is about 45–50 mm deep [I]. Pimoroni themselves
 quote 23 mm for just a Zero 2 W plus the Clipper on 10 mm standoffs [V].
 
-Assumed cavity with 2 mm walls: **68 × 110 × 24.8 mm** [I; the 24.8 is from the drawing].
+The concept's cavity was 68 × 110 × 24.8 mm; see the depth budget below for why it grows.
 
 ### Floor plan (looking at the back, screen face down)
 
@@ -64,30 +65,38 @@ through that slot.
 
 ### Depth budget (front glass to inside of back cover)
 
+Updated 2026-12-14 with Waveshare's drawing of the screen (Dev).
+
 | Layer | Pi + Codec column | Clipper column | PiSugar column |
 |---|---|---|---|
-| Screen module (glass, LCD, its PCB) | 8.0 [M] | 8.0 [M] | 8.0 (or 0 if below the glass) |
-| Mid-frame plate (section 2a), also the insulator | 1.2 | 1.2 | 1.2 |
-| Board stack | Pi 1.0 + underside 1.0 + 5.0 gap for heatsink + Codec 1.6 + tallest Codec part 6.0 = **14.6** [I] | **17.0** with socket [V], ~8.5 with socket removed [I] | **13.0** [I] |
+| Screen, glass to PCB back | 6.6 [V] | 6.6 [V] | 6.6 (or 0 below the glass) |
+| Printed pads replacing the screen's 8 mm standoffs | 3.0 | 3.0 | 3.0 |
+| Mid-frame plate | 1.2 | 1.2 | 1.2 |
+| Posts | 3.4 | 9.0 (socket faces plate) | 10.5 |
+| Board stack | Pi 1.0 + 5.0 heatsink gap + Codec 1.6 + tallest part 6.0 [I/M] = 13.6 | PCB 1.6 + parts/SMA 6.9 [I] = 8.5 | PiSugar PCB 1.6 + parts 2 [I] |
 | Clearance to back | 0.5 | 0.5 | 0.5 |
-| **Total** | **24.3** | **26.7** (with socket) / **18.2** (without) | **22.7** |
-| Against 24.8 mm | 0.5 mm spare | **1.9 mm over** / 6.6 spare | 2.1 spare |
+| **Total** | **28.3** | **28.8** | **25.4** |
 
-So:
+So the inside depth is **29 mm**, a shell of about **72 × 117 × 33 mm**
+(4.2 mm of walls as in the concept). Taking the Clipper's socket off would
+save about 8 mm in its column, but then the Pi + Codec column (28.3) sets the
+depth, so it only pays if the Codec is also made lower. Not worth it for v1.
 
-1. **Recommended, since the shell is a 3D print: make the inside 27.5 mm deep**
-   (about a 32 mm deep shell with the concept's ~4.2 mm of front and back walls).
-   That keeps the Clipper's socket on and leaves ~0.8 mm spare in the deepest
-   column. Everything stays reversible, and the width and height are unchanged.
-2. If 29 mm matters more than keeping the board untouched: take the 40-pin socket
-   off the Clipper and wire it, and the concept's 29 mm shell works.
-3. The Pi + Codec column is the other tight one. It only fits if the Codec is
-   soldered onto the Pi with a short spacer (about 5 mm, enough for a 4 mm
-   heatsink), not plugged in on a standard 11 mm socket stack. **[M]** the
-   heatsink height, and the Codec's tallest part (screw terminal or mic jack).
+Screen facts from the drawing that set the plate [V]:
 
-The screen thickness is the biggest unknown: every 1 mm it is over 8 mm comes
-straight off the spare above.
+- The screen's own 8 mm standoffs (58 × 49 mm pattern) come off. Printed 3 mm
+  pads on the plate's front face press on the PCB in their place; the shell
+  clamps glass, pads and plate together.
+- The 13-pin GH1.25 socket stands about 4.5 mm off the PCB [I, from the side
+  view], near the top end, so the plate has a 25 × 7 mm window over it and the
+  plug and cable pass through to the Pi.
+- **The spring pins should come off** (desolder or clip). Cable mode does not use
+  them, and they stand about 8 mm tall, right under the Clipper. If they must
+  stay, `KEEP_SPRING_PINS=True` in the model cuts a window, but then the
+  Clipper's socket can't sit over them and the layout needs rethinking.
+- Check [M]: nothing else on the screen's back (the 40-pin FPC latch) is taller
+  than 3 mm.
+
 
 ## 2a. Internal chassis or posts in the shell?
 
@@ -115,7 +124,7 @@ simple two-part shell around it.**
   plate, 1.2 mm thick, 2 mm back rim). Every size is a named number at the top of
   the script, tagged [M] where it still needs measuring. To fit the boost board
   between the battery and the Pi, the cavity grows to 68 × 113 mm, so the shell
-  is about **72 × 117 × 32 mm** (3 mm taller than the concept).
+  is about **72 × 117 × 33 mm** (3 mm taller and 4 mm deeper than the concept).
 - The speaker (15 × 11 × 3.5 mm [I]) sits in a cradle on the frame's front face,
   in the pocket below the screen glass, so it fires through the front slot in the
   concept.
@@ -265,8 +274,7 @@ footprint would be the first upgrade if the depth allows.
 
 ## 7. Open questions and risks
 
-1. **[M] Screen thickness** decides the depth. Please measure from the glass to
-   the tallest part on the back.
+1. ~~Screen thickness~~: 6.6 mm + standoffs, from Waveshare's drawing (2026-12-14).
 2. **[M] Codec Zero tallest part and heatsink height**: they decide whether the
    Pi + Codec column fits in the 5 mm spacer gap.
 3. **Clipper header pinout**: I confirmed RESET on pin 24 and inferred UART on
@@ -275,8 +283,8 @@ footprint would be the first upgrade if the depth allows.
    pin the module needs at boot; the NET light blinks right after power-up, so it
    likely powers on by itself [I].
 4. ~~13-pin GH1.25 cable~~: Dev has it now (2026-12-14), so cable mode is the plan.
-5. **Depth decision**: proposed 27.5 mm inside (~32 mm shell) with the Clipper's
-   socket kept; 29 mm only if the socket comes off.
+5. **Depth**: 29 mm inside (~33 mm shell) with the screen's drawing; spring pins
+   to come off the screen.
 6. **SMA orientation**: if the SMA jack stands up from the board rather than at
    its edge, it adds height in the Clipper column. A pigtail is needed either way.
 7. **Heat**: a sealed box with a Zero 2 W and a modem may throttle. Plan some

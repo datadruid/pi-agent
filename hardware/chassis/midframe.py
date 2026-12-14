@@ -27,11 +27,20 @@ P = dict(
     CLEAR=0.5,                         # gap plate <-> shell walls, each side
     PLATE_T=1.2, RIM_H=2.0, RIM_W=1.2, CORNER_R=3.0,
     # screen (on the front of the plate) - Waveshare 3.5" LCD (F), 61.00 x 92.44
-    SCR_W=61.0, SCR_H=92.44, SCR_TOP_GAP=4.5, SCR_T=8.0,    # SCR_T [M]
+    SCR_W=61.0, SCR_H=92.44, SCR_TOP_GAP=4.5,
+    SCR_T=6.6,                         # glass front to PCB back (14.6 - 8.0 standoffs) [V, Waveshare drawing]
+    SCR_GAP=3.0,                       # printed pads replace the screen's 8 mm standoffs [I: clears its FPC latch]
+    # Screen in portrait, top = the end with the 13-pin socket. Positions are on the
+    # screen, seen from the back: sx from its left edge, sy down from its top edge.
+    SCR_PADS=((6.0, 3.48), (55.0, 3.48), (6.0, 61.48), (55.0, 61.48)),   # 58 x 49 standoff pattern [V]
+    SCR_PAD_D=6.0,
+    GH_SOCKET=(21.0, 10.5, 22.0, 4.0),  # 13-pin GH1.25 socket x, y, w, h, 4.5 mm tall [V drawing, I height]
+    SPRING_PINS=(53.0, 12.4, 6.0, 27.0),  # spring-pin strip; plan is to remove the pins [V drawing]
+    KEEP_SPRING_PINS=False,            # True cuts a window so they can stay (then the Clipper socket must not sit over them)
     # Zero-footprint boards: 65 x 30, holes 58 x 23 at 3.5 mm from edges
     BRD_L=65.0, BRD_W=30.0, HOLE_IN=3.5,
     POST_OD=5.5, POST_HOLE=3.6,        # 3.6 mm for M2.5 heat-set inserts [I]
-    PI_POST=2.0,                       # Pi underside parts ~1 mm [I]
+    PI_POST=3.4,                       # clears the 13-pin plug under the Pi's edge [I]
     CLIP_POST=9.0,                     # Clipper socket 8.5 mm faces the plate [I]
     SUGAR_POST=10.5,                   # PiSugar cell 10 mm faces the plate [I/M]
     # where things sit (plate coordinates, see layout())
@@ -40,9 +49,6 @@ P = dict(
     BOOST=15.2, SWITCH_W=12.0, SWITCH_H=10.0,                 # switch size [I]
     # speaker in the pocket under the screen glass, 15 x 11 x 3.5 [I]
     SPK_W=15.0, SPK_H=11.0, SPK_T=3.5,
-    # screen spring-pin block (keep it off the Pi) and 13-pin cable slot [M]
-    POGO_W=52.0, POGO_H=6.0, POGO_FROM_TOP=6.0,
-    CABLE_W=14.0, CABLE_H=4.0,        # window is 1.6 x 2 times this
     FIX_HOLE=2.7,                      # M2.5 screws, plate -> front shell bosses
 )
 
@@ -116,6 +122,12 @@ def build(p):
     s = lo["switch"]
     part += box(s["x"] - 1, s["y"], T, 1, s["h"], 2.5) + box(s["x"] + s["w"], s["y"], T, 1, s["h"], 2.5)
 
+    # pads on the FRONT face that bear on the screen PCB where its standoffs were
+    for (sx, sy) in p["SCR_PADS"]:
+        x, y = lo["screen"]["x"] + sx, lo["screen"]["y"] + lo["screen"]["h"] - sy
+        part += cyl(x, y, -p["SCR_GAP"], p["SCR_GAP"], p["SCR_PAD_D"] / 2)
+        part -= cyl(x, y, -p["SCR_GAP"] - 1, T + p["SCR_GAP"] + 2, 1.35)   # M2.5 clearance, optional screw
+
     # speaker cradle on the FRONT face, below the screen glass, with a sound hole behind
     k = lo["speaker"]
     cradle = box(k["x"] - 1.2, k["y"] - 1.2, -p["SPK_T"], k["w"] + 2.4, k["h"] + 2.4, p["SPK_T"]) - box(
@@ -124,13 +136,19 @@ def build(p):
 
     # cut-outs
     cuts = []
-    # pocket for the screen's spring-pin block, so it can never touch the Pi [M]
     sc = lo["screen"]
-    cuts.append(box(sc["x"] + (sc["w"] - p["POGO_W"]) / 2, sc["y"] + sc["h"] - p["POGO_FROM_TOP"] - p["POGO_H"],
-                    -1, p["POGO_W"], p["POGO_H"], T + 1.01))
-    # window in the middle band for the screen's 13-pin cable to reach the Pi [M: connector position]
-    cuts.append(box(lo["switch"]["x"] + p["SWITCH_W"] + 3, lo["band_y"] + (p["BAND_H"] - p["CABLE_H"] * 2) / 2,
-                    -1, p["CABLE_W"] * 1.6, p["CABLE_H"] * 2, T + 5))
+
+    def on_screen(sx, sy):  # screen-back coordinates -> plate coordinates
+        return sc["x"] + sx, sc["y"] + sc["h"] - sy
+
+    # window round the 13-pin socket so the plug and cable pass through the plate
+    gx, gy, gw, gh = p["GH_SOCKET"]
+    x, y = on_screen(gx, gy + gh)
+    cuts.append(box(x - 1.5, y - 1.5, -p["SCR_GAP"] - 1, gw + 3, gh + 3, T + p["SCR_GAP"] + 3))
+    if p["KEEP_SPRING_PINS"]:
+        px, py, pw, ph = p["SPRING_PINS"]
+        x, y = on_screen(px, py + ph)
+        cuts.append(box(x - 1, y - 1, -1, pw + 2, ph + 2, T + 2))
     pi = lo["pi"]
     # vent slots under the Pi's processor
     for i in range(4):
