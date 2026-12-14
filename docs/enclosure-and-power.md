@@ -107,8 +107,18 @@ simple two-part shell around it.**
   behind, so the screen needs no screws of its own.
 - The plate does the job the 0.5 mm insulating film did, so it only costs
   0.7 mm of depth (already in the table above).
-- Four screws go through the back cover, through the frame and into bosses in
-  the front shell.
+- Two M2.5 screws in the middle band fix the frame to bosses in the front
+  shell, two tabs on its top edge hook into slots, and the back cover screws on
+  over everything.
+- **Model**: [`hardware/chassis/midframe.py`](../hardware/chassis/midframe.py)
+  generates [`midframe.stl`](../hardware/chassis/midframe.stl) (67 × 112 mm
+  plate, 1.2 mm thick, 2 mm back rim). Every size is a named number at the top of
+  the script, tagged [M] where it still needs measuring. To fit the boost board
+  between the battery and the Pi, the cavity grows to 68 × 113 mm, so the shell
+  is about **72 × 117 × 32 mm** (3 mm taller than the concept).
+- The speaker (15 × 11 × 3.5 mm [I]) sits in a cradle on the frame's front face,
+  in the pocket below the screen glass, so it fires through the front slot in the
+  concept.
 
 Why this rather than posts printed into the back shell:
 
