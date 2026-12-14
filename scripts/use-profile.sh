@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Switch between hardware setups:
 #   touch  Pi 4 + 3.5inch touchscreen (sound on the headphone jack)
-#   zero   Pi Zero 2 W + 3.5inch touchscreen (sound over Bluetooth or USB, USB mic)
+#   zero   Pi Zero 2 W + 3.5inch touchscreen + Codec Zero (onboard mic, speaker; Bluetooth too)
 #   ipod   2inch screen + buttons + voiceHAT speaker
 #   auto   zero on a Zero 2 W, touch on anything else: move the card with no command
 #   scripts/use-profile.sh touch|zero|ipod|auto
@@ -49,7 +49,11 @@ if [[ "$hw_profile" == "touch" || "$hw_profile" == "zero" ]]; then
   fi
   hw="Power off, take the jumper wires off the header, and screw the Pi onto the 3.5inch screen."
   if [[ "$hw_profile" == "zero" ]]; then
-    hw="Power off, move the SD card to the Zero 2 W, connect the 3.5inch screen with the 13-pin cable (DC 25, RST 24, backlight 12, touch INT 23, RST 17), and plug the USB mic (or headset adapter) into the port labelled USB through an OTG adapter. Pair earbuds from Controls > Bluetooth."
+    hw="Power off, move the SD card to the Zero 2 W, connect the 3.5inch screen with the 13-pin cable (DC 25, RST 24, backlight 12, touch INT 23, RST 17) and the Codec Zero (docs/codec-zero.md), then run scripts/codec-zero.sh."
+    if ! grep -q '^dtoverlay=rpi-codeczero' "$cfg"; then
+      echo "The Codec Zero (mic and speaker) needs its overlay: run scripts/codec-zero.sh"
+      reboot_needed=1
+    fi
     swap_mb=$(awk '/SwapTotal/ {print int($2/1024)}' /proc/meminfo)
     if (( swap_mb < 256 )); then
       if [[ -f /etc/dphys-swapfile ]]; then  # older Pi OS
