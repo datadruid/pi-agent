@@ -296,5 +296,7 @@ def test_auto_profile_picks_zero_on_a_zero(tmp_path, monkeypatch):
     cfg = c.Config.from_env(dotenv=env, user_env=None)
     assert cfg.audio_device == "pipewire" and cfg.vosk_model == ""
     assert os.environ["PI_AGENT_PROFILE_CHOSEN"] == "zero" and os.environ["PI_AGENT_BUTTONS"] == "off"
+    # The Zero's screen is on the 13-pin cable (DC 25, RST 24, backlight 12), not the header pins
+    assert "PI_AGENT_SCREEN_PINS" not in os.environ
     monkeypatch.setattr(c, "board_model", lambda: "Raspberry Pi 4 Model B Rev 1.4")
     assert c.auto_profile() == "touch"

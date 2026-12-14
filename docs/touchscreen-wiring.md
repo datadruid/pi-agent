@@ -87,7 +87,8 @@ timings with PI_AGENT_DIM_S, PI_AGENT_SLEEP_S and PI_AGENT_OFF_S (0 skips a stag
 ## Moving the card to the Pi Zero 2 W
 
 `scripts/use-profile.sh zero` sets the Zero profile (profiles/zero.env): the same
-screen and touch, no buttons, sound to PipeWire's default output (Bluetooth or a
+screen and touch on the 13-pin cable pins above (put `PI_AGENT_SCREEN_PINS=header`
+in `.env` only if the screen is plugged straight onto the header), no buttons, sound to PipeWire's default output (Bluetooth or a
 USB headset adapter; the Zero has no headphone jack), the USB mic through an OTG
 adapter on the port labelled USB, 8 fps and no offline speech model to save memory.
 
@@ -95,3 +96,8 @@ adapter on the port labelled USB, 8 fps and no offline speech model to save memo
 else when the agent starts, so the card can move between boards with no command.
 The script also prints the swap and Bluetooth commands the Zero needs.
 If the mic is missing, the screen now says so instead of silently hearing nothing.
+
+With `-v` (or in `journalctl --user -u pi-agent`) the agent logs the hardware
+profile, which panel and pins it drives (`screen: ST7796 on cable pins: DC GPIO25,
+RST GPIO24, backlight GPIO12, CS CE0`) and `screen: first frame drawn`. A screen
+that fails to start stops the agent with that message; failed frames are logged.

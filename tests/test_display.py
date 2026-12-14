@@ -77,3 +77,32 @@ def test_sleep_and_wake_control_backlight():
 
 def test_unknown_tool_label():
     assert tool_label("frobnicate", {}) == "Tool: frobnicate"
+
+
+def test_screen_failures_and_first_frame_are_logged(caplog):
+    class BrokenPanel(FakePanel):
+        def show(self, img):
+            raise OSError("SPI gone")
+
+    with caplog.at_level("WARNING", logger="pi_agent.ui.display"):
+        d = Display(BrokenPanel())
+        try:
+            settle(d)
+        finally:
+            d.close()
+        assert d.failures >= 1 and "screen update failed" in caplog.text
+        caplog.clear()
+        d = Display(FakePanel())
+        try:
+            settle(d)
+        finally:
+            d.close()
+        assert "first frame drawn" in caplog.text
+
+
+def test_build_display_logs_off(caplog):
+    from pi_agent.ui.display import build_display
+
+    with caplog.at_level("WARNING", logger="pi_agent.ui.display"):
+        assert build_display("") is None
+    assert "screen: off" in caplog.text

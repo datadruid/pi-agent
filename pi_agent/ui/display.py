@@ -114,6 +114,8 @@ class Display:
         self.sleep_s = _secs("PI_AGENT_SLEEP_S", SLEEP_S)
         self.off_s = _secs("PI_AGENT_OFF_S", OFF_S)
         self.frames = 0
+        self.failures = 0  # panel.show errors
+        self._drawn = False
         self.level_source: Callable[[], float] | None = None  # live mic level 0..1
         from .touchmark import TouchMarks
 
@@ -128,7 +130,14 @@ class Display:
             self._sync_entity(self._state)
             self.entity.look = replace(self.entity.target)  # start settled, no ease-in
         loop = self._loop_entity if style == "entity" else self._loop
-        self._thread = threading.Thread(target=loop, name="display", daemon=True)
+
+        def run() -> None:
+            try:
+                loop()
+            except Exception:
+                log.exception("screen drawing stopped: the screen will stay frozen or blank")
+
+        self._thread = threading.Thread(target=run, name="display", daemon=True)
         self._thread.start()
 
     # -- state changes (called from the agent loop and key handlers) ----------
@@ -421,11 +430,7 @@ class Display:
             if self.touch_marks.active():
                 self.touch_marks.draw(img)
             self.frames += 1
-            if self.panel is not None:
-                try:
-                    self.panel.show(img)
-                except Exception:
-                    log.exception("screen update failed")
+            self._show(img)
             fps = SLEEP_FPS if s.screen == "sleeping" else self.fps
             wait = 1.0 / fps - (time.monotonic() - t0)
             if wait > 0:
@@ -440,11 +445,22 @@ class Display:
             return
         self._last_frame = frame
         self.frames += 1
-        if self.panel is not None and self.on:
-            try:
-                self.panel.show(img)
-            except Exception:  # never let the screen take the agent down
-                log.exception("screen update failed")
+        if self.on:
+            self._show(img)
+
+    def _show(self, img) -> None:
+        if self.panel is None:
+            return
+        try:
+            self.panel.show(img)
+        except Exception:  # never let the screen take the agent down, but say so loudly
+            self.failures += 1
+            if self.failures == 1 or self.failures % 100 == 0:
+                log.exception("screen update failed (%d so far): the screen may be blank", self.failures)
+            return
+        if not self._drawn:
+            self._drawn = True
+            log.warning("screen: first frame drawn")
 
     def close(self) -> None:
         with self._cond:
@@ -471,6 +487,7 @@ def build_display(kind: str, status: Callable[[], list[tuple[str, str]]] | None 
     import os
 
     if not kind or kind == "off":
+        log.warning("screen: off (PI_AGENT_SCREEN is %r)", kind or "unset")
         return None
     style = os.environ.get("PI_AGENT_SCREEN_STYLE", "entity") or "entity"
     portrait = kind in ("st7796", "png-portrait") or kind.startswith("png-portrait:")
@@ -491,14 +508,21 @@ def build_display(kind: str, status: Callable[[], list[tuple[str, str]]] | None 
             rst=int(e("PI_AGENT_SCREEN_RST", "27" if header else "24")),
             backlight=int(e("PI_AGENT_SCREEN_BL", "18" if header else "12")),
         )
-        panel = cls(
-            **pins,
-            rotation=int(e("PI_AGENT_SCREEN_ROTATION", "0" if portrait else "90")),
-            mirror=e("PI_AGENT_SCREEN_MIRROR") == "1",
-            bgr=e("PI_AGENT_SCREEN_BGR") == "1",
-            invert=e("PI_AGENT_SCREEN_INVERT") != "0",
-            tuned=e("PI_AGENT_SCREEN_TUNED") != "0",
-        )
+        where = (f"{kind.upper()} on {'header' if header else 'cable'} pins: "
+                 f"DC GPIO{pins['dc']}, RST GPIO{pins['rst']}, backlight GPIO{pins['backlight']}, CS CE0")
+        try:
+            panel = cls(
+                **pins,
+                rotation=int(e("PI_AGENT_SCREEN_ROTATION", "0" if portrait else "90")),
+                mirror=e("PI_AGENT_SCREEN_MIRROR") == "1",
+                bgr=e("PI_AGENT_SCREEN_BGR") == "1",
+                invert=e("PI_AGENT_SCREEN_INVERT") != "0",
+                tuned=e("PI_AGENT_SCREEN_TUNED") != "0",
+            )
+        except Exception as exc:
+            log.error("screen failed to start (%s): %s", where, exc)
+            raise SystemExit(f"screen failed to start ({where}): {exc}") from exc
+        log.warning("screen: %s, %d fps", where, fps)
         if portrait:
             return Display(panel, status, style="entity", fps=fps, layout="portrait")
         return Display(panel, status, style=style, fps=fps)
