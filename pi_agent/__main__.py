@@ -445,6 +445,15 @@ def build_stt(cfg: Config) -> Any:
     )
 
 
+def mic_missing_message(mic_device: str) -> str:
+    """What the screen says when recording found no microphone, named after the mic in use."""
+    if "CARD=Zero" in mic_device:
+        return "No microphone found. Check the Codec Zero's wires, then restart."
+    if "CARD=Device" in mic_device:
+        return "No microphone found. Plug in the USB mic and try again."
+    return "No microphone found. Check the mic is connected and try again."
+
+
 def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
     from .hardware.buttons import Buttons
 
@@ -490,7 +499,7 @@ def run_voice(cfg: Config, agent: Agent, display: Any = None) -> None:
                 devices.haptics.play(Pattern.BUZZ)
                 if display is not None:
                     if devices.audio.mic_missing:
-                        display.error("No microphone found. Plug in the USB mic and try again.")
+                        display.error(mic_missing_message(cfg.mic_device))
                     else:
                         display.home()
                 return

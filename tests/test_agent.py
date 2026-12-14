@@ -300,3 +300,18 @@ def test_auto_profile_picks_zero_on_a_zero(tmp_path, monkeypatch):
     assert "PI_AGENT_SCREEN_PINS" not in os.environ
     monkeypatch.setattr(c, "board_model", lambda: "Raspberry Pi 4 Model B Rev 1.4")
     assert c.auto_profile() == "touch"
+
+
+def test_mic_missing_message_names_the_mic():
+    from pi_agent.__main__ import mic_missing_message
+
+    assert "Codec Zero" in mic_missing_message("plughw:CARD=Zero,DEV=0")
+    assert "USB mic" in mic_missing_message("plughw:CARD=Device,DEV=0")
+    assert "USB" not in mic_missing_message("pipewire")
+
+
+def test_zero_profile_uses_codec_zero_mic():
+    from pathlib import Path
+
+    env = (Path(__file__).resolve().parent.parent / "profiles" / "zero.env").read_text()
+    assert "PI_AGENT_MIC_DEVICE=plughw:CARD=Zero,DEV=0" in env

@@ -26,6 +26,8 @@ same pins as the 2inch screen instead:
 | TP_RST | 11 | GPIO17 |
 | MISO | not connected | |
 
+On the Zero 2 W the Codec Zero is wired alongside these: see `docs/codec-zero.md`.
+
 ### Without the 13-pin cable: plugged onto the header
 
 Some boards ship with only an 8-pin cable. Plugged straight on, the board uses its
