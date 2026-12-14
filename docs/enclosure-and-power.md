@@ -26,6 +26,9 @@ so the box is already as narrow as the screen allows (5.5 mm of shell each side)
 
 ## 2. Verdict on the 72 × 114 × 29 mm box
 
+The box is a 3D print, so its depth can change; the width and height of the
+concept work as drawn.
+
 **It fits, but only if the boards sit side by side behind the screen, not in
 one tower, and only just in depth.** A tower (screen, Pi, Codec, Clipper,
 PiSugar all on one header) is about 45–50 mm deep [I]. Pimoroni themselves
@@ -64,18 +67,20 @@ through that slot.
 | Layer | Pi + Codec column | Clipper column | PiSugar column |
 |---|---|---|---|
 | Screen module (glass, LCD, its PCB) | 8.0 [M] | 8.0 [M] | 8.0 (or 0 if below the glass) |
-| Insulating film / clearance | 0.5 | 0.5 | 0.5 |
+| Mid-frame plate (section 2a), also the insulator | 1.2 | 1.2 | 1.2 |
 | Board stack | Pi 1.0 + underside 1.0 + 5.0 gap for heatsink + Codec 1.6 + tallest Codec part 6.0 = **14.6** [I] | **17.0** with socket [V], ~8.5 with socket removed [I] | **13.0** [I] |
 | Clearance to back | 0.5 | 0.5 | 0.5 |
-| **Total** | **23.6** | **26.0** (with socket) / **17.5** (without) | **22.0** |
-| Against 24.8 mm | 1.2 mm spare | **1.2 mm over** / 7.3 spare | 2.8 spare |
+| **Total** | **24.3** | **26.7** (with socket) / **18.2** (without) | **22.7** |
+| Against 24.8 mm | 0.5 mm spare | **1.9 mm over** / 6.6 spare | 2.1 spare |
 
 So:
 
-1. With the Clipper's socket header still on, the box needs about 26–27 mm
-   inside, i.e. a 30–31 mm deep shell (1–2 mm deeper than the concept).
-2. Take the 40-pin socket off the Clipper (or buy a spare and keep it unsoldered
-   next time) and wire it, and the concept's 29 mm shell works with room to spare.
+1. **Recommended, since the shell is a 3D print: make the inside 27.5 mm deep**
+   (about a 32 mm deep shell with the concept's ~4.2 mm of front and back walls).
+   That keeps the Clipper's socket on and leaves ~0.8 mm spare in the deepest
+   column. Everything stays reversible, and the width and height are unchanged.
+2. If 29 mm matters more than keeping the board untouched: take the 40-pin socket
+   off the Clipper and wire it, and the concept's 29 mm shell works.
 3. The Pi + Codec column is the other tight one. It only fits if the Codec is
    soldered onto the Pi with a short spacer (about 5 mm, enough for a 4 mm
    heatsink), not plugged in on a standard 11 mm socket stack. **[M]** the
@@ -83,6 +88,42 @@ So:
 
 The screen thickness is the biggest unknown: every 1 mm it is over 8 mm comes
 straight off the spare above.
+
+## 2a. Internal chassis or posts in the shell?
+
+**Recommendation: a thin printed mid-frame that everything bolts to, with a
+simple two-part shell around it.**
+
+```
+ front shell (bezel)  |  screen  |  MID-FRAME 1.2 mm  |  boards  |  back cover
+                      |          |  posts on back face |          |
+```
+
+- The mid-frame is a 1.2 mm plate the size of the cavity (about 67 × 109 mm),
+  with M2.5 posts on its back face for the Pi + Codec, the Clipper and the
+  PiSugar S (all use 58 × 23 mm hole spacing on a 65 × 30 board [I: Zero
+  footprint]), clips for the boost and switch board, a speaker cradle and cable
+  slots. The screen sits in the front shell's bezel and the frame clamps it from
+  behind, so the screen needs no screws of its own.
+- The plate does the job the 0.5 mm insulating film did, so it only costs
+  0.7 mm of depth (already in the table above).
+- Four screws go through the back cover, through the frame and into bosses in
+  the front shell.
+
+Why this rather than posts printed into the back shell:
+
+| | Mid-frame + shell | Posts in the shell |
+|---|---|---|
+| Depth | +0.7 mm | best (0 mm) |
+| Build and test | whole device works on the bench with the shell off; wiring is done once on the frame | boards are fixed into one half; wires stretch across the seam when it is opened |
+| Iterating the case | reprint only the shell (fast, cosmetic) or only the frame (layout) | any change reprints the hard part |
+| Strength | screen is clamped evenly, no point loads on the glass | screen relies on the bezel and the boards behind it |
+| SD card, SIM, USB-C | frame cut-outs line up with shell holes | same |
+
+Posts in the shell are worth it only if you end up chasing the last 0.7 mm.
+Print tips [I]: PETG or ASA rather than PLA (a Pi and modem in a closed box get
+warm), heat-set M2.5 inserts in the frame posts, 0.2 mm clearance around each
+board, and no metal fill or paint near the antenna.
 
 ## 3. How each board connects
 
@@ -93,9 +134,9 @@ straight off the spare above.
 | Clipper HAT Mini | **8 wires**, not the header | gives it its own 5 V feed, frees the header, and lets it sit beside the Pi instead of on it |
 | PiSugar S | **wires** from its pads (5 V out pad 11, GND pad 1, SCL pad 12), not its pogo pins | its pogo pins expect to sit under the Pi, which is where the screen is; there is room for only one of them under the Pi [I] |
 
-If you'd rather keep the screen on its spring pins: pull the two spring pins at
-header positions 12 and 13 out of the screen and run two flying wires from those
-screen pads to GPIO12 and GPIO5. That should work, but the cable is cleaner [I].
+Dev has the 13-pin cable (2026-12-14). The mid-frame (section 2a) sits between
+the screen and the Pi, so the screen's spring pins can't touch the Pi; leave a
+pocket in the frame for them.
 
 ## 4. Pin allocation (BCM numbering)
 
@@ -223,10 +264,9 @@ footprint would be the first upgrade if the depth allows.
    buttons A/B. Before wiring, check the schematic (linked below) for any other
    pin the module needs at boot; the NET light blinks right after power-up, so it
    likely powers on by itself [I].
-4. **13-pin GH1.25 cable**: the box came with an 8-pin cable. Cable mode needs
-   the 13-pin one (or the two spring-pin edits in section 3).
-5. **Depth decision**: remove the Clipper's socket (fits 29 mm) or make the
-   shell 30–31 mm deep (keeps the board untouched).
+4. ~~13-pin GH1.25 cable~~: Dev has it now (2026-12-14), so cable mode is the plan.
+5. **Depth decision**: proposed 27.5 mm inside (~32 mm shell) with the Clipper's
+   socket kept; 29 mm only if the socket comes off.
 6. **SMA orientation**: if the SMA jack stands up from the board rather than at
    its edge, it adds height in the Clipper column. A pigtail is needed either way.
 7. **Heat**: a sealed box with a Zero 2 W and a modem may throttle. Plan some
