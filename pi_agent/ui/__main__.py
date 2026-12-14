@@ -232,6 +232,8 @@ def main() -> None:
         os.environ["PI_AGENT_SCREEN_PINS"] = "header"
     pins = dict(dc=22, rst=27, backlight=18) if header else {}
     lcd = cls(rotation=args.rotation, bgr=args.bgr, invert=not args.no_invert, mirror=args.mirror, **pins)
+    print(f"{cls.__name__} on {'header' if header else 'cable'} pins:",
+          "DC GPIO22, RST GPIO27, backlight GPIO18" if header else "DC GPIO25, RST GPIO24, backlight GPIO12")
     marks = None
     if args.touch_test:
         from ..hardware.touch import build_touch

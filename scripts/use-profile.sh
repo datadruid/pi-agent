@@ -49,7 +49,7 @@ if [[ "$hw_profile" == "touch" || "$hw_profile" == "zero" ]]; then
   fi
   hw="Power off, take the jumper wires off the header, and screw the Pi onto the 3.5inch screen."
   if [[ "$hw_profile" == "zero" ]]; then
-    hw="Power off, move the SD card to the Zero 2 W, mount it on the 3.5inch screen, and plug the USB mic (or headset adapter) into the port labelled USB through an OTG adapter. Pair earbuds from Controls > Bluetooth."
+    hw="Power off, move the SD card to the Zero 2 W, connect the 3.5inch screen with the 13-pin cable (DC 25, RST 24, backlight 12, touch INT 23, RST 17), and plug the USB mic (or headset adapter) into the port labelled USB through an OTG adapter. Pair earbuds from Controls > Bluetooth."
     swap_mb=$(awk '/SwapTotal/ {print int($2/1024)}' /proc/meminfo)
     if (( swap_mb < 256 )); then
       if [[ -f /etc/dphys-swapfile ]]; then  # older Pi OS

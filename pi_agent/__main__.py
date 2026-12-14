@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import signal
 import subprocess
 import threading
@@ -551,6 +552,8 @@ def main() -> None:
                         format="%(asctime)s %(name)s %(message)s")
 
     cfg = Config.from_env()
+    chosen = os.environ.get("PI_AGENT_PROFILE_CHOSEN")
+    log.warning("hardware profile: %s", f"{chosen} (auto)" if chosen else os.environ.get("PI_AGENT_PROFILE") or "none")
     devices = build_devices(cfg.hardware, cfg.audio_device, cfg.piper_voice, cfg.mic_device)
     if cfg.brain == "picoclaw":
         from .picoclaw import PicoClawBrain
